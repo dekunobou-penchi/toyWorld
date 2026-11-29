@@ -15,13 +15,21 @@ function lookupTable<T>(ctx: RuleContext | InitContext, name: unknown): T {
     return table as T;
 }
 
+/**
+ * includeEmpty が true のとき、0（空きマス）も 1〜N と同じ確率で出す（旧 PHP 版と同じ）。
+ * 既定値を false にしているのは、このパラメータが無かった頃のルールファイル（ロック済みを含む）の挙動を変えないため。
+ * 新しく作るルールファイルでは defaultRuntimeConfig が true を書き込む。
+ */
+const includeEmptyParam = { type: 'boolean', default: false } as const;
+
 /** initMap：1マスずつ独立にランダム */
 export const randomMap: RuleDef<'initMap'> = {
     name: 'randomMap',
     hook: 'initMap',
-    params: {},
-    create: () => (ctx) => {
-        const { nx, ny, blockMin, blockMax } = ctx.params.map;
+    params: { includeEmpty: includeEmptyParam },
+    create: (params) => (ctx) => {
+        const { nx, ny, blockMax } = ctx.params.map;
+        const blockMin = params.includeEmpty ? 0 : ctx.params.map.blockMin;
         const data: number[][] = [];
         for (let y = 0; y < ny; y++) {
             const row: number[] = [];
@@ -34,13 +42,14 @@ export const randomMap: RuleDef<'initMap'> = {
     },
 };
 
-/** refill：ランダムなID */
+/** refill：ランダムなID（includeEmpty が true なら 0＝空きマスも出る） */
 export const randomRefill: RuleDef<'refill'> = {
     name: 'randomRefill',
     hook: 'refill',
-    params: {},
-    create: () => (ctx) => {
-        const { blockMin, blockMax } = ctx.world.params.map;
+    params: { includeEmpty: includeEmptyParam },
+    create: (params) => (ctx) => {
+        const { blockMax } = ctx.world.params.map;
+        const blockMin = params.includeEmpty ? 0 : ctx.world.params.map.blockMin;
         return Math.floor(ctx.rng() * (blockMax - blockMin) + blockMin);
     },
 };
