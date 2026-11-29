@@ -1,6 +1,7 @@
 import type { GameParams, TransitionMode } from './domain.js';
 import { createRng } from './rng.js';
 import { GEN_RULES, type ArtifactType, type ArtifactValue } from './rules/generators.js';
+import { expandIdSet } from './rules/idset.js';
 import { defaultRuntimeConfig, resolveParamValues, resolveParams, resolveRuntime, RULES } from './rules/registry.js';
 import type { HookName, RuleSelection, RuntimeConfig } from './rules/types.js';
 
@@ -103,7 +104,6 @@ export function artifactShapeError(type: ArtifactType, value: unknown, N: number
     }
     if (!isNumArr(value) || value.length !== size) return `長さ ${size} の数値の配列が必要です（N = ${N}）`;
     if (type === 'distribution') {
-        if (value[0] !== 0) return '0 番（空）の割合は 0 にしてください';
         if (value.some((v) => v < 0)) return '割合に負の値があります';
         const sum = value.reduce((x, y) => x + y, 0);
         if (Math.abs(sum - 1) > 1e-6) return `割合の合計が 1 ではありません（${sum}）`;
@@ -128,7 +128,8 @@ export interface RuleRef {
 
 /*
  * ブロックIDの範囲。
- * ID 0 は「空」で、ブロックは 1〜N。表は ID をそのまま添字にするので長さ N+1（0 番は使わない）。
+ * ID 0 は「空」で、ブロックは 1〜N。表は ID をそのまま添字にするので長さ N+1。
+ * エネルギー表・融合表の 0 番は使わない。分布の 0 番は空きマスの割合（0 でもよい）。
  */
 export function blockRange(N: number): { min: number; max: number } {
     return { min: 1, max: N + 1 };
@@ -217,7 +218,7 @@ export function ruleFileFromValues(v: BasicRuleValues): RuleFile {
 
 /**
  * 旧形式の params からルールファイルを作る（過去の実験の再現用）。
- * includeEmpty が入る前と同じ挙動にするため、空きマスは出さない。
+ * 空きマスを出せるようになる前と同じ挙動にするため、blocks は既定の "1-N"（空きマスなし）にする。
  */
 export function ruleFileFromParams(p: GameParams): RuleFile {
     const rule = ruleFileFromValues(valuesFromParams(p));
@@ -355,6 +356,14 @@ export function checkRuleFile(x: unknown): RuleFileCheck {
                     const def = RULES[hook][config[hook].rule];
                     const params = resolveParams(def, config[hook].params);
                     for (const [key, spec] of Object.entries(def.params)) {
+                        if (spec.type === 'idSet') {
+                            try {
+                                expandIdSet(params[key] as string, N);
+                            } catch (err) {
+                                errors.push(`runtime.${hook}.${key}：${(err as Error).message}`);
+                            }
+                            continue;
+                        }
                         if (spec.type !== 'artifact') continue;
                         const name = params[key] as string;
                         const art = a[name];

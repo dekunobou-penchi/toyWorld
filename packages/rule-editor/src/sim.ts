@@ -79,8 +79,10 @@ export interface RefillSimResult {
     /** マップのマス数（2項分布の試行回数 M） */
     cells: number;
     target: number[] | null;
-    /** シミュレーション最後のマップ上の割合（index 0 は使わない） */
+    /** シミュレーション最後のマップ上の割合（index 0 は空きマス） */
     final: number[];
+    /** 表示する ID（空きマスが目標にもマップにも無ければ 0 を除く） */
+    ids: number[];
     /** tick ごとの目標とのズレ（L1）。目標分布がなければ空 */
     l1Series: number[];
     l1: number | null;
@@ -101,7 +103,7 @@ export interface RefillSimResult {
 function proportions(map: number[][], N: number): number[] {
     const c = new Array(N + 1).fill(0);
     let total = 0;
-    for (const row of map) for (const v of row) { total++; if (v >= 1 && v <= N) c[v]++; }
+    for (const row of map) for (const v of row) { total++; if (v >= 0 && v <= N) c[v]++; }
     return c.map((x) => x / total);
 }
 
@@ -126,19 +128,19 @@ export function chanceL1(target: number[], M: number, seed: number, trials = 300
     const N = target.length - 1;
     const cum: number[] = [];
     let acc = 0;
-    for (let k = 1; k <= N; k++) { acc += target[k]; cum.push(acc); }
+    for (let k = 0; k <= N; k++) { acc += target[k]; cum.push(acc); }
     const l1s: number[] = [];
     const c = new Array(N + 1);
     for (let t = 0; t < trials; t++) {
         c.fill(0);
         for (let i = 0; i < M; i++) {
             const r = rng() * acc;
-            let lo = 0, hi = N - 1;
+            let lo = 0, hi = N;
             while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] > r) hi = mid; else lo = mid + 1; }
-            c[lo + 1]++;
+            c[lo]++;
         }
         let l1 = 0;
-        for (let k = 1; k <= N; k++) l1 += Math.abs(c[k] / M - target[k]);
+        for (let k = 0; k <= N; k++) l1 += Math.abs(c[k] / M - target[k]);
         l1s.push(l1);
     }
     l1s.sort((a, b) => a - b);
@@ -148,7 +150,7 @@ export function chanceL1(target: number[], M: number, seed: number, trials = 300
 /** 目標どおりにばらまいたとき、±2σ から外れる ID の数の期待値 */
 function expectedOutside(target: number[], M: number): number {
     let sum = 0;
-    for (let k = 1; k < target.length; k++) {
+    for (let k = 0; k < target.length; k++) {
         const p = target[k];
         if (p <= 0 || p >= 1) continue;
         const sd = binomialSd(p, M);
@@ -158,7 +160,7 @@ function expectedOutside(target: number[], M: number): number {
 }
 
 function l1Of(target: number[], p: number[]): number {
-    return target.reduce((a, v, k) => a + (k === 0 ? 0 : Math.abs(v - (p[k] ?? 0))), 0);
+    return target.reduce((a, v, k) => a + Math.abs(v - (p[k] ?? 0)), 0);
 }
 
 /**
@@ -182,15 +184,15 @@ export function simulateRefill(rule: RuleFile, opt: RefillSimOptions): RefillSim
     const l1Series: number[] = [];
     let same = 0;
     let refills = 0;
-    // ID ごとの今の個数（1 マス変わるたびに更新する）
+    // ID ごとの今の個数（0 は空きマス。1 マス変わるたびに更新する）
     const count = new Array(N + 1).fill(0);
-    for (const row of map) for (const v of row) if (v >= 1 && v <= N) count[v]++;
+    for (const row of map) for (const v of row) if (v >= 0 && v <= N) count[v]++;
     const hist = Array.from({ length: N + 1 }, () => new Array(M + 1).fill(0) as number[]);
     let samples = 0;
     const record = (t: number) => {
         if (target !== null) l1Series.push(l1Of(target, proportions(map, N)));
         if (t >= opt.burnIn) {
-            for (let k = 1; k <= N; k++) hist[k][count[k]]++;
+            for (let k = 0; k <= N; k++) hist[k][count[k]]++;
             samples++;
         }
     };
@@ -211,7 +213,7 @@ export function simulateRefill(rule: RuleFile, opt: RefillSimOptions): RefillSim
                 const b = rt.refill(ctx, { x: best.x, y: best.y }, "get");
                 map[best.y][best.x] = b;
                 if (taken >= 1 && taken <= N) count[taken]--;
-                if (b >= 1 && b <= N) count[b]++;
+                if (b >= 0 && b <= N) count[b]++;
                 refills++;
                 if (b === taken) same++;
             }
@@ -225,9 +227,12 @@ export function simulateRefill(rule: RuleFile, opt: RefillSimOptions): RefillSim
         l1 = l1Of(target, final);
         l1Chance = chanceL1(target, M, rule.constants.seed ^ 0x2545f491);
         outsideExpected = expectedOutside(target, M);
-        for (let k = 1; k <= N; k++) {
+    }
+    const ids = Array.from({ length: N + 1 }, (_, k) => k).filter((k) => k > 0 || (target?.[0] ?? 0) > 0 || final[0] > 0);
+    if (target !== null) {
+        for (const k of ids) {
             if (Math.abs(final[k] - target[k]) > 2 * binomialSd(target[k], M)) outside.push(k);
         }
     }
-    return { cells: M, target, final, l1Series, l1, l1Chance, outside, outsideExpected, hist, samples, sameRate: refills === 0 ? 0 : same / refills, refills };
+    return { cells: M, target, final, ids, l1Series, l1, l1Chance, outside, outsideExpected, hist, samples, sameRate: refills === 0 ? 0 : same / refills, refills };
 }

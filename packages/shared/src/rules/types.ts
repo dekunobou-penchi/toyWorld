@@ -82,7 +82,9 @@ export type ParamSpec =
     | { type: 'integer'; default: number; min?: number; max?: number }
     | { type: 'boolean'; default: boolean }
     | { type: 'enum'; default: string; options: readonly string[] }
-    | { type: 'artifact'; default: string; artifactType: 'table1d' | 'table2d' | 'distribution' };
+    | { type: 'artifact'; default: string; artifactType: 'table1d' | 'table2d' | 'distribution' }
+    /** ブロックIDの集合（"1-N" や "0,3,5-20"。書式は idset.ts） */
+    | { type: 'idSet'; default: string };
 
 export type ParamValues = Record<string, unknown>;
 
@@ -90,6 +92,8 @@ export interface RuleDef<H extends HookName = HookName> {
     name: string;
     hook: H;
     params: Record<string, ParamSpec>;
+    /** 昔の書き方のパラメータを今の書き方に直す（ルールファイルの互換のため。無ければそのまま） */
+    migrate?(given: ParamValues): ParamValues;
     /** パラメータを受け取って、フックに差す関数を作る */
     create(params: ParamValues): RuntimeHooks[H];
 }

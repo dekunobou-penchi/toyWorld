@@ -47,8 +47,14 @@ export function MapView({ map, energy, highlight, agent }: {
                 if (agent && agent.x === x && agent.y === y) {
                     return <div key={`${x},${y}`} style={{ width: cell, height: cell, background: "#1A1A1A", color: "#FFFFFF" }}>{arrow[agent.dir]}</div>;
                 }
-                const e = energy[v] ?? 0;
                 const hl = highlight?.has(`${x},${y}`);
+                if (v === 0) {
+                    return <div key={`${x},${y}`} title={`(${x}, ${y}) 空き`} style={{
+                        width: cell, height: cell, background: "#FFFFFF", outline: "1px dashed #BBBBBB", outlineOffset: -1,
+                        border: hl ? "2px solid #C2410C" : undefined, opacity: highlight && !hl ? 0.45 : 1,
+                    }} />;
+                }
+                const e = energy[v] ?? 0;
                 const dark = e > maxE * 0.55;
                 return (
                     <div key={`${x},${y}`} title={`(${x}, ${y}) ID ${v}`} style={{
@@ -112,10 +118,11 @@ function RefillPreview({ rule }: { rule: RuleFile }) {
         const minP = [...base.slice(1)].some((v) => v * result.cells >= 1) ? 1 / result.cells : Number.MIN_VALUE;
         for (let k = 1; k <= N; k++) if (base[k] >= minP && !byValue.has(base[k])) byValue.set(base[k], k);
         const ids = [...byValue.entries()].sort((a, b) => b[0] - a[0]).map(([, k]) => k);
-        if (ids.length <= 3) return ids.sort((a, b) => a - b);
-        return [ids[0], ids[Math.floor((ids.length - 1) / 2)], ids[ids.length - 1]].sort((a, b) => a - b);
-    }, [result.target, result.final, result.cells, N]);
-    const picked = (pickedRaw ?? defaultPicks).filter((k) => k >= 1 && k <= N);
+        const blocks = ids.length <= 3 ? ids : [ids[0], ids[Math.floor((ids.length - 1) / 2)], ids[ids.length - 1]];
+        // 空きマスが目標かマップにあれば、それも最初から見る
+        return [...(result.ids[0] === 0 ? [0] : []), ...blocks].sort((a, b) => a - b);
+    }, [result.target, result.final, result.cells, result.ids, N]);
+    const picked = (pickedRaw ?? defaultPicks).filter((k) => k >= result.ids[0] && k <= N);
     const toggle = (k: number) => {
         if (picked.includes(k)) setPicked(picked.filter((x) => x !== k));
         else if (picked.length < MAX_PICKS) setPicked([...picked, k].sort((a, b) => a - b));
@@ -143,7 +150,7 @@ function RefillPreview({ rule }: { rule: RuleFile }) {
             </fieldset>
             <fieldset className="box">
                 <legend>最後の分布と目標</legend>
-                <DistributionCompare final={result.final} target={result.target} cells={result.cells} picked={picked} onToggle={toggle} />
+                <DistributionCompare final={result.final} target={result.target} cells={result.cells} ids={result.ids} picked={picked} onToggle={toggle} />
             </fieldset>
             {result.target && (
                 <fieldset className="box">
@@ -157,7 +164,7 @@ function RefillPreview({ rule }: { rule: RuleFile }) {
                     <tbody>
                         <tr><th scope="row">目標とのズレ（L1）</th><td className="num">{result.l1 === null ? "—（目標分布なし）" : result.l1.toFixed(3)}</td></tr>
                         <tr><th scope="row">偶然でも出る L1（95%）</th><td className="num">{result.l1Chance === null ? "—" : result.l1Chance.toFixed(3)}</td></tr>
-                        <tr><th scope="row">偶然の範囲を外れた ID</th><td className="num">{result.target === null ? "—" : `${result.outside.length} / ${result.final.length - 1}（偶然でも約 ${result.outsideExpected!.toFixed(1)} 個）`}</td></tr>
+                        <tr><th scope="row">偶然の範囲を外れた ID</th><td className="num">{result.target === null ? "—" : `${result.outside.length} / ${result.ids.length}（偶然でも約 ${result.outsideExpected!.toFixed(1)} 個）`}</td></tr>
                         <tr><th scope="row">取ったIDと同じIDが補充された割合</th><td className="num">{Math.round(result.sameRate * 100)}%</td></tr>
                         <tr><th scope="row">補充回数</th><td className="num">{result.refills}</td></tr>
                     </tbody>
@@ -168,6 +175,8 @@ function RefillPreview({ rule }: { rule: RuleFile }) {
 }
 
 const MAX_PICKS = 5;
+/** ID の表示名（0 は空きマス） */
+const idLabel = (k: number) => (k === 0 ? "空き" : `ID ${k}`);
 const PICK_COLORS = ["#1F4E9A", "#C2410C", "#2E7D32", "#7B3FA0", "#9A6B00"];
 
 /** 選んだ ID ごとに、理論の 2項分布 B(M, p)（線）と、シミュレーション中の個数のヒストグラム（棒）を重ねる */
@@ -200,15 +209,16 @@ function CountDistribution({ result, picked, onToggle, N }: { result: RefillSimR
     const nb = Math.max(series.length, 1);
     const canAdd = picked.length < MAX_PICKS;
     const addNum = Number(addId);
-    const addValid = Number.isInteger(addNum) && addNum >= 1 && addNum <= N && !picked.includes(addNum);
+    const minId = result.ids[0];
+    const addValid = addId !== "" && Number.isInteger(addNum) && addNum >= minId && addNum <= N && !picked.includes(addNum);
     return (
         <>
             <div className="row" style={{ marginTop: 0, flexWrap: "wrap" }}>
                 <span>見る ID</span>
                 {picked.map((k, i) => (
-                    <button key={k} className="btn small" onClick={() => onToggle(k)} title="クリックで外す" style={{ borderColor: PICK_COLORS[i], color: PICK_COLORS[i], fontWeight: 700 }}>ID {k} ✕</button>
+                    <button key={k} className="btn small" onClick={() => onToggle(k)} title="クリックで外す" style={{ borderColor: PICK_COLORS[i], color: PICK_COLORS[i], fontWeight: 700 }}>{idLabel(k)} ✕</button>
                 ))}
-                <input type="number" min={1} max={N} aria-label="追加する ID" style={{ width: 64 }} value={addId} disabled={!canAdd} onChange={(e) => setAddId(e.target.value)} />
+                <input type="number" min={minId} max={N} aria-label="追加する ID（0 は空き）" style={{ width: 64 }} value={addId} disabled={!canAdd} onChange={(e) => setAddId(e.target.value)} />
                 <button className="btn small" disabled={!canAdd || !addValid} onClick={() => { onToggle(addNum); setAddId(""); }}>＋ 追加</button>
                 <span className="muted">（{MAX_PICKS} 個まで）</span>
             </div>
@@ -240,9 +250,9 @@ function CountDistribution({ result, picked, onToggle, N }: { result: RefillSimR
 }
 
 /** ID ごとの最後の割合（棒）と目標（線）、2項分布の ±2σ（帯） */
-function DistributionCompare({ final, target, cells, picked, onToggle }: { final: number[]; target: number[] | null; cells: number; picked: number[]; onToggle: (k: number) => void }) {
+function DistributionCompare({ final, target, cells, ids, picked, onToggle }: { final: number[]; target: number[] | null; cells: number; ids: number[]; picked: number[]; onToggle: (k: number) => void }) {
     const [hover, setHover] = useState("");
-    const N = final.length - 1;
+    const n = ids.length;
     const band = (k: number) => {
         if (target === null) return null;
         const sd = binomialSd(target[k], cells);
@@ -250,11 +260,11 @@ function DistributionCompare({ final, target, cells, picked, onToggle }: { final
     };
     const W = 640, H = 240, left = 44, right = 630, top = 14, bottom = 200;
     let maxY = 0.01;
-    for (let k = 1; k <= N; k++) maxY = Math.max(maxY, final[k], band(k)?.hi ?? 0);
+    for (const k of ids) maxY = Math.max(maxY, final[k], band(k)?.hi ?? 0);
     maxY *= 1.1;
     const Y = (v: number) => bottom - (v / maxY) * (bottom - top);
-    const bw = (right - left) / Math.max(N, 1);
-    const tickEvery = Math.ceil(N / 20);
+    const bw = (right - left) / Math.max(n, 1);
+    const tickEvery = Math.ceil(n / 20);
     const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
     return (
         <>
@@ -263,23 +273,22 @@ function DistributionCompare({ final, target, cells, picked, onToggle }: { final
                 <line x1={left} y1={top} x2={left} y2={bottom} stroke="#4A4A4A" />
                 <text x={left - 6} y={top + 4} textAnchor="end" fontSize="11" fill="#4A4A4A">{pct(maxY)}</text>
                 <text x={left - 6} y={bottom + 4} textAnchor="end" fontSize="11" fill="#4A4A4A">0</text>
-                {Array.from({ length: N }, (_, i) => {
-                    const k = i + 1;
+                {ids.map((k, i) => {
                     const x0 = left + i * bw;
                     const bnd = band(k);
                     const out = bnd !== null && (final[k] < bnd.lo || final[k] > bnd.hi);
-                    const label = `ID ${k}：最後 ${pct(final[k])}` + (target && bnd ? `／目標 ${pct(target[k])}（偶然の範囲 ${pct(bnd.lo)}〜${pct(bnd.hi)}）${out ? " 範囲外" : ""}` : "");
+                    const label = `${idLabel(k)}：最後 ${pct(final[k])}` + (target && bnd ? `／目標 ${pct(target[k])}（偶然の範囲 ${pct(bnd.lo)}〜${pct(bnd.hi)}）${out ? " 範囲外" : ""}` : "");
                     return (
                         <g key={k} onMouseEnter={() => setHover(label)} onClick={() => onToggle(k)} style={{ cursor: "pointer" }}>
                             <rect x={x0} y={top} width={bw} height={bottom - top} fill={picked.includes(k) ? PICK_COLORS[picked.indexOf(k)] : "transparent"} fillOpacity={0.12} />
                             {bnd && <rect x={x0 + bw * 0.05} y={Y(bnd.hi)} width={bw * 0.9} height={Math.max(Y(bnd.lo) - Y(bnd.hi), 1)} fill="#D6E4F5" />}
                             <rect x={x0 + bw * 0.25} y={Y(final[k])} width={Math.max(bw * 0.5, 1)} height={Math.max(bottom - Y(final[k]), final[k] > 0 ? 1 : 0)} fill={out ? "#C2410C" : "#3B6EB5"} />
                             {target && <line x1={x0 + bw * 0.05} x2={x0 + bw * 0.95} y1={Y(target[k])} y2={Y(target[k])} stroke="#1A1A1A" strokeWidth={2} />}
-                            {(i % tickEvery === 0 || k === N) && <text x={x0 + bw / 2} y={bottom + 16} textAnchor="middle" fontSize="10" fill="#1A1A1A">{k}</text>}
+                            {(i % tickEvery === 0 || i === n - 1 || k === 0) && <text x={x0 + bw / 2} y={bottom + 16} textAnchor="middle" fontSize="10" fill="#1A1A1A">{k === 0 ? "空" : k}</text>}
                         </g>
                     );
                 })}
-                <text x={(left + right) / 2} y={bottom + 34} textAnchor="middle" fontSize="11" fill="#4A4A4A">ブロック ID</text>
+                <text x={(left + right) / 2} y={bottom + 34} textAnchor="middle" fontSize="11" fill="#4A4A4A">ブロック ID（空＝空きマス）</text>
             </svg>
             <div className="legend">
                 {target

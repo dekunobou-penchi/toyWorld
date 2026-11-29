@@ -76,11 +76,11 @@ export function Admin() {
                 <tr><th>ID</th><th>目標</th><th>今</th></tr>
               </thead>
               <tbody>
-                {ctx.distribution.target.slice(1).map((p, i) => (
-                  <tr key={i + 1}>
-                    <td>{i + 1}</td>
+                {ctx.distribution.target.map((p, k) => (k === 0 && p === 0 && ctx.distribution!.current[0] === 0) ? null : (
+                  <tr key={k}>
+                    <td>{k === 0 ? "0（空き）" : k}</td>
                     <td>{p.toFixed(3)}</td>
-                    <td>{ctx.distribution!.current[i + 1].toFixed(3)}</td>
+                    <td>{ctx.distribution!.current[k].toFixed(3)}</td>
                   </tr>
                 ))}
               </tbody>
