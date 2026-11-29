@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
     checkRuleFile,
+    migrateRuntime,
     DEFAULT_GAME_PARAMS,
     makeArtifact,
     ruleFileFromValues,
@@ -77,6 +78,8 @@ export function App() {
     }
 
     function load(r: RuleFile, opts: { name: string; version: number | null; locked: boolean; usedBy: string[] }) {
+        // 古い書き方のパラメータ（includeEmpty など）を今の書き方に直す。挙動は変わらない
+        if (r.runtime) r = { ...r, runtime: migrateRuntime(r.runtime) };
         setRule(r);
         setName(opts.name);
         setVersion(opts.version);
@@ -242,7 +245,7 @@ export function App() {
         const h = sel.hook;
         title = h;
         editor = (
-            <HookEditor hook={h} selection={rule.runtime[h]} disabled={disabled} artifactsByType={artifactsByType}
+            <HookEditor hook={h} selection={rule.runtime[h]} disabled={disabled} artifactsByType={artifactsByType} N={rule.constants.N}
                 onChange={(s) => update({ ...rule, runtime: { ...rule.runtime, [h]: s } })} />
         );
         preview = <HookPreview hook={h} rule={rule} />;

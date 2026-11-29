@@ -98,6 +98,7 @@ export function ArtifactEditor({ name, spec, N, before, disabled, artifactsByTyp
                                 values={step.params ?? {}}
                                 disabled={disabled}
                                 artifactsByType={artifactsByType}
+                                N={N}
                                 onChange={(params) => setStep(i, { ...step, params })}
                             />
                         ) : (

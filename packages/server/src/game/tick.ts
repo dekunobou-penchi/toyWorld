@@ -15,9 +15,10 @@ function distributionGap(world: World): AdminStateMessage["distribution"] {
     const N = target.length - 1;
     const counts = new Array(N + 1).fill(0);
     let total = 0;
-    for (const row of world.map.data) for (const v of row) { total += 1; if (v >= 1 && v <= N) counts[v] += 1; }
+    // 0 番は空きマス
+    for (const row of world.map.data) for (const v of row) { total += 1; if (v >= 0 && v <= N) counts[v] += 1; }
     const current = counts.map((c) => c / total);
-    const l1 = target.reduce((acc, p, k) => acc + (k === 0 ? 0 : Math.abs(p - current[k])), 0);
+    const l1 = target.reduce((acc, p, k) => acc + Math.abs(p - current[k]), 0);
     return { target, current, l1 };
 }
 

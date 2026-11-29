@@ -141,10 +141,12 @@ export function Heatmap({ table, N }: { table: number[][]; N: number }) {
 /** 分布：ID・エネルギー・割合・マップ全体での目標個数 */
 export function DistributionTable({ dist, energy, cells }: { dist: number[]; energy?: number[]; cells: number }) {
     const N = dist.length - 1;
-    const sum = dist.slice(1).reduce((a, b) => a + b, 0);
+    const sum = dist.reduce((a, b) => a + b, 0);
+    // 0 番（空きマス）は割合があるときだけ出す
+    const ids = Array.from({ length: N + 1 }, (_, k) => k).filter((k) => k > 0 || dist[0] !== 0);
     const ok = Math.abs(sum - 1) <= 1e-6;
     const counts = ok ? targetCounts(dist, cells) : null;
-    const maxP = Math.max(...dist.slice(1), 1e-9);
+    const maxP = Math.max(...ids.map((k) => dist[k]), 1e-9);
     return (
         <div className="scroll">
             <table className="grid full">
@@ -152,19 +154,19 @@ export function DistributionTable({ dist, energy, cells }: { dist: number[]; ene
                     <tr><th className="num">ID</th>{energy && <th className="num">エネルギー</th>}<th>割合</th><th className="num">目標個数</th></tr>
                 </thead>
                 <tbody>
-                    {dist.slice(1).map((p, i) => (
-                        <tr key={i}>
-                            <td className="num">{i + 1}</td>
-                            {energy && <td className="num">{energy[i + 1]}</td>}
+                    {ids.map((k) => ({ p: dist[k], k })).map(({ p, k }) => (
+                        <tr key={k}>
+                            <td className="num">{k === 0 ? "0（空き）" : k}</td>
+                            {energy && <td className="num">{k === 0 ? "—" : energy[k]}</td>}
                             <td>
                                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                                     <div style={{ flex: 1, height: 12, background: "#EFEFEF" }}>
-                                        <div style={{ height: 12, width: `${Math.round((p / maxP) * 100)}%`, background: barColor(energy?.[i + 1]) }} />
+                                        <div style={{ height: 12, width: `${Math.round((p / maxP) * 100)}%`, background: k === 0 ? "#BBBBBB" : barColor(energy?.[k]) }} />
                                     </div>
                                     <span style={{ width: 48, textAlign: "right" }}>{p.toFixed(3)}</span>
                                 </div>
                             </td>
-                            <td className="num">{counts ? counts[i + 1] : "—"}</td>
+                            <td className="num">{counts ? counts[k] : "—"}</td>
                         </tr>
                     ))}
                     <tr>

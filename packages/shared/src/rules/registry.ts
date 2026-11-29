@@ -11,6 +11,7 @@ import {
     shuffledTarget,
     surround,
 } from './defaults.js';
+import { idSetSyntaxError } from './idset.js';
 import type { HookName, ParamSpec, ParamValues, RuleDef, RuleSelection, RuntimeConfig, RuntimeHooks } from './types.js';
 
 /** フックごとの使えるルール一覧。新しいルールはここに足す */
@@ -45,6 +46,11 @@ function checkParam(where: string, spec: ParamSpec, value: unknown): void {
         case 'artifact':
             if (typeof value !== 'string') throw new Error(`${where} は artifact の名前が必要です`);
             break;
+        case 'idSet': {
+            const problem = idSetSyntaxError(value);
+            if (problem !== null) throw new Error(`${where}：${problem}`);
+            break;
+        }
     }
 }
 
@@ -64,7 +70,7 @@ export function resolveParamValues(where: string, specs: Record<string, ParamSpe
 
 /** フックのルールのパラメータを解決する */
 export function resolveParams(def: RuleDef, given: ParamValues = {}): ParamValues {
-    return resolveParamValues(`${def.hook}.${def.name}`, def.params, given);
+    return resolveParamValues(`${def.hook}.${def.name}`, def.params, def.migrate ? def.migrate(given) : given);
 }
 
 function build<H extends HookName>(hook: H, sel: RuleSelection): RuntimeHooks[H] {
@@ -73,6 +79,17 @@ function build<H extends HookName>(hook: H, sel: RuleSelection): RuntimeHooks[H]
         throw new Error(`${hook} に ${sel.rule} というルールはありません`);
     }
     return def.create(resolveParams(def, sel.params));
+}
+
+/** runtime の各ルールのパラメータを今の書き方に直す（エディタで古いルールファイルを開いたとき用） */
+export function migrateRuntime(config: RuntimeConfig): RuntimeConfig {
+    const out = { ...config };
+    for (const hook of Object.keys(RULES) as HookName[]) {
+        const sel = config[hook];
+        const def = RULES[hook][sel?.rule];
+        if (def?.migrate && sel.params) (out as Record<HookName, RuleSelection>)[hook] = { ...sel, params: def.migrate(sel.params) };
+    }
+    return out;
 }
 
 /** runtime の設定から、実際にフックに差す関数の組を作る */
@@ -93,8 +110,8 @@ export function resolveRuntime(config: RuntimeConfig): RuntimeHooks {
  */
 export function defaultRuntimeConfig(params: GameParams): RuntimeConfig {
     return {
-        initMap: { rule: 'randomMap', params: { includeEmpty: true } },
-        refill: { rule: 'randomRefill', params: { includeEmpty: true } },
+        initMap: { rule: 'randomMap', params: { blocks: '0-N' } },
+        refill: { rule: 'randomRefill', params: { blocks: '0-N' } },
         fusion: { rule: 'tableLookup', params: { table: 'fusionTable' } },
         energy: { rule: 'tableLookup', params: { table: 'energyTable' } },
         respawn: { rule: 'randomRespawn', params: { resetHold: true, randomDir: false } },

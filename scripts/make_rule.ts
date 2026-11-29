@@ -16,6 +16,8 @@
  *   --viewRange 5 --lpInitial 100 --lpDecreasePerTick 1 --tickIntervalSec 5 --transition agent
  *   --target none              目標分布：none（使わない）/ uniform（全部同じ割合）/ energy（エネルギーが高いほど少なく）
  *   --lambda 0.05              target = energy のときの減り方
+ *   --blocks 1-N               目標分布に入れる ID（"0-N" で空きマスも入れる。書式は "0,3,5-20" など）
+ *   --randomBlocks 0-N         target = none のとき、randomMap・randomRefill が選ぶ ID
  *   --alpha 0.2                target を使うときの補充の α（目標に足りない分をどれだけ優先するか）
  *   --observe forwardLine      見せ方：forwardLine / forwardLineThrough（透視）/ surround（周囲）/ cone（扇形）
  *   --range 0                  observe の広さ（0 なら forwardLine は viewRange、surround は 1、cone は 3）
@@ -36,9 +38,9 @@ const defaults = {
     Estart: 1, Eend: 100, EmN: 3, EmNst: 10, EzN: 10, EzNst: 10,
     Mnup: 1, Mnpath: 1,
     viewRange: 5, lpInitial: 100, lpDecreasePerTick: 1, tickIntervalSec: 5, transition: "agent",
-    target: "none", lambda: 0.05, alpha: 0.2, observe: "forwardLine", range: 0,
+    target: "none", lambda: 0.05, blocks: "1-N", randomBlocks: "0-N", alpha: 0.2, observe: "forwardLine", range: 0,
 };
-const STRING_OPTIONS = ["transition", "target", "observe"];
+const STRING_OPTIONS = ["transition", "target", "observe", "blocks", "randomBlocks"];
 type Options = typeof defaults;
 
 function parseArgs(argv: string[]): Options {
@@ -67,12 +69,14 @@ export function makeRule(o: Options): RuleFile {
         { rule: "jumpUp", params: { Mnup: o.Mnup, Mnpath: o.Mnpath } },
         { rule: "symmetrize" },
     ], o.artifactSeed, o.N);
+    rule.runtime.initMap = { rule: "randomMap", params: { blocks: o.randomBlocks } };
+    rule.runtime.refill = { rule: "randomRefill", params: { blocks: o.randomBlocks } };
 
     if (o.target !== "none") {
         const pipeline = o.target === "uniform"
-            ? [{ rule: "uniformDistribution" }]
+            ? [{ rule: "uniformDistribution", params: { blocks: o.blocks } }]
             : o.target === "energy"
-                ? [{ rule: "fromEnergy", params: { source: "energyTable", lambda: o.lambda } }]
+                ? [{ rule: "fromEnergy", params: { source: "energyTable", lambda: o.lambda, blocks: o.blocks } }]
                 : null;
         if (pipeline === null) throw new Error(`--target は none / uniform / energy のどれかです`);
         rule.artifacts.targetDistribution = makeArtifact(pipeline, o.artifactSeed, o.N, undefined, {

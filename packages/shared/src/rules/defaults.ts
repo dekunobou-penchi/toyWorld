@@ -1,6 +1,7 @@
 import type { Player, Position, ViewCell, VisiblePlayer } from '../domain.js';
 import { DIR_TO_VEC, findFreePosition, getPlayerAt, wrap } from './helpers.js';
-import type { InitContext, RuleContext, RuleDef } from './types.js';
+import { expandIdSet } from './idset.js';
+import type { InitContext, ParamValues, RuleContext, RuleDef } from './types.js';
 
 /*
  * 今のサーバーの挙動をそのままルールにしたもの（デフォルトルール）。
@@ -15,42 +16,66 @@ function lookupTable<T>(ctx: RuleContext | InitContext, name: unknown): T {
     return table as T;
 }
 
-/**
- * includeEmpty が true のとき、0（空きマス）も 1〜N と同じ確率で出す（旧 PHP 版と同じ）。
- * 既定値を false にしているのは、このパラメータが無かった頃のルールファイル（ロック済みを含む）の挙動を変えないため。
- * 新しく作るルールファイルでは defaultRuntimeConfig が true を書き込む。
- */
-const includeEmptyParam = { type: 'boolean', default: false } as const;
+/** N（ブロック数）。blockMax は N + 1 */
+const blockCount = (map: { blockMax: number }) => map.blockMax - 1;
 
-/** initMap：1マスずつ独立にランダム */
+const blocksParam = { type: 'idSet', default: '1-N' } as const;
+
+/** PR #9 の includeEmpty（true なら 0〜N）を blocks に直す */
+function migrateIncludeEmpty(given: ParamValues): ParamValues {
+    if (!('includeEmpty' in given)) return given;
+    const { includeEmpty, ...rest } = given;
+    return 'blocks' in rest ? rest : { ...rest, blocks: includeEmpty === true ? '0-N' : '1-N' };
+}
+
+/**
+ * ID の集合から 1 つを同じ確率で選ぶ関数を作る（N はマップの設定から一度だけ求める）。
+ * 集合が連続（lo〜hi）のときは floor(rng × 個数 + lo) で選ぶ。blocks の無かった頃と乱数の使い方も結果も同じ。
+ */
+function uniformPicker(blocks: string) {
+    let cached: { N: number; ids: number[]; contiguous: boolean } | null = null;
+    return (rng: () => number, N: number): number => {
+        if (cached === null || cached.N !== N) {
+            const ids = expandIdSet(blocks, N);
+            cached = { N, ids, contiguous: ids[ids.length - 1] - ids[0] === ids.length - 1 };
+        }
+        const { ids, contiguous } = cached;
+        if (contiguous) return Math.floor(rng() * ids.length + ids[0]);
+        return ids[Math.floor(rng() * ids.length)];
+    };
+}
+
+/** initMap：1マスずつ独立に、blocks の中から同じ確率で選ぶ */
 export const randomMap: RuleDef<'initMap'> = {
     name: 'randomMap',
     hook: 'initMap',
-    params: { includeEmpty: includeEmptyParam },
-    create: (params) => (ctx) => {
-        const { nx, ny, blockMax } = ctx.params.map;
-        const blockMin = params.includeEmpty ? 0 : ctx.params.map.blockMin;
-        const data: number[][] = [];
-        for (let y = 0; y < ny; y++) {
-            const row: number[] = [];
-            for (let x = 0; x < nx; x++) {
-                row.push(Math.floor(ctx.rng() * (blockMax - blockMin) + blockMin));
+    params: { blocks: blocksParam },
+    migrate: migrateIncludeEmpty,
+    create: (params) => {
+        const pick = uniformPicker(params.blocks as string);
+        return (ctx) => {
+            const { nx, ny } = ctx.params.map;
+            const N = blockCount(ctx.params.map);
+            const data: number[][] = [];
+            for (let y = 0; y < ny; y++) {
+                const row: number[] = [];
+                for (let x = 0; x < nx; x++) row.push(pick(ctx.rng, N));
+                data.push(row);
             }
-            data.push(row);
-        }
-        return data;
+            return data;
+        };
     },
 };
 
-/** refill：ランダムなID（includeEmpty が true なら 0＝空きマスも出る） */
+/** refill：blocks の中から同じ確率で選ぶ（0 を入れると空きマスも出る） */
 export const randomRefill: RuleDef<'refill'> = {
     name: 'randomRefill',
     hook: 'refill',
-    params: { includeEmpty: includeEmptyParam },
-    create: (params) => (ctx) => {
-        const { blockMax } = ctx.world.params.map;
-        const blockMin = params.includeEmpty ? 0 : ctx.world.params.map.blockMin;
-        return Math.floor(ctx.rng() * (blockMax - blockMin) + blockMin);
+    params: { blocks: blocksParam },
+    migrate: migrateIncludeEmpty,
+    create: (params) => {
+        const pick = uniformPicker(params.blocks as string);
+        return (ctx) => pick(ctx.rng, blockCount(ctx.world.params.map));
     },
 };
 
@@ -130,14 +155,18 @@ export const forwardLine: RuleDef<'observe'> = {
  * ---- Step 5 で追加したルール ----
  */
 
-/** 分布 p（長さ N+1）を total 個に割り振る。端数は小数部分が大きい ID から順に 1 個ずつ足す（同じなら ID が小さい方） */
+/**
+ * 分布 p（長さ N+1、0 番は空きマス）を total 個に割り振る。
+ * 端数は小数部分が大きい ID から順に 1 個ずつ足す（同じなら ID が小さい方）。
+ * 空きマスの割合が 0 のときは 0 番を端数の配り先に入れない（空きマスを扱う前と結果を同じにするため）。
+ */
 export function targetCounts(p: readonly number[], total: number): number[] {
-    const N = p.length - 1;
-    const raw = p.map((v, i) => (i === 0 ? 0 : v * total));
+    const raw = p.map((v) => v * total);
     const counts = raw.map((v) => Math.floor(v));
     let rest = total - counts.reduce((a, b) => a + b, 0);
-    const order = Array.from({ length: N }, (_, k) => k + 1).sort((a, b) => (raw[b] - counts[b]) - (raw[a] - counts[a]) || a - b);
-    for (let k = 0; rest > 0; k = (k + 1) % N, rest--) counts[order[k]]++;
+    const ids = Array.from({ length: p.length }, (_, k) => k).filter((k) => k > 0 || p[0] > 0);
+    const order = ids.sort((a, b) => (raw[b] - counts[b]) - (raw[a] - counts[a]) || a - b);
+    for (let k = 0; rest > 0; k = (k + 1) % order.length, rest--) counts[order[k]]++;
     return counts;
 }
 
@@ -164,18 +193,21 @@ export const shuffledTarget: RuleDef<'initMap'> = {
 };
 
 /**
- * 補充で選ばれる確率：(1 − α)·p*(k) + α·d(k)
+ * 補充で選ばれる確率：(1 − α)·p*(k) + α·d(k)（k = 0 は空きマス）
  * d(k) は不足分（目標個数 − 今の個数、負は 0）に比例した分布。不足が無いときは p* を使う。
- * 補充を呼ぶ時点で取ったマスは 0（空）になっているので、数えるのはそれ以外のマス。
+ * 補充を呼ぶ時点で取ったマス（at）は 0 になっているが、これから埋めるマスなので数えない。
  */
-export function refillProbabilities(p: readonly number[], map: readonly (readonly number[])[], alpha: number): number[] {
+export function refillProbabilities(p: readonly number[], map: readonly (readonly number[])[], alpha: number, at?: Position): number[] {
     const N = p.length - 1;
     const total = map.length * (map[0]?.length ?? 0);
     const counts = new Array(N + 1).fill(0);
-    for (const row of map) for (const v of row) if (v >= 1 && v <= N) counts[v]++;
-    const deficit = p.map((v, k) => (k === 0 ? 0 : Math.max(0, v * total - counts[k])));
+    map.forEach((row, y) => row.forEach((v, x) => {
+        if (at !== undefined && at.x === x && at.y === y) return;
+        if (v >= 0 && v <= N) counts[v]++;
+    }));
+    const deficit = p.map((v, k) => Math.max(0, v * total - counts[k]));
     const D = deficit.reduce((a, b) => a + b, 0);
-    return p.map((v, k) => (k === 0 ? 0 : (1 - alpha) * v + alpha * (D > 0 ? deficit[k] / D : v)));
+    return p.map((v, k) => (1 - alpha) * v + alpha * (D > 0 ? deficit[k] / D : v));
 }
 
 /** refill：目標分布と、目標に足りない分を α で混ぜた確率で選ぶ（取ったマスに出す） */
@@ -186,11 +218,11 @@ export const mixedRefill: RuleDef<'refill'> = {
         alpha: { type: 'number', default: 0.2, min: 0, max: 1, step: 0.05 },
         target: { type: 'artifact', default: 'targetDistribution', artifactType: 'distribution' },
     },
-    create: (params) => (ctx) => {
-        const q = refillProbabilities(lookupTable<number[]>(ctx, params.target), ctx.world.map.data, params.alpha as number);
+    create: (params) => (ctx, pos) => {
+        const q = refillProbabilities(lookupTable<number[]>(ctx, params.target), ctx.world.map.data, params.alpha as number, pos);
         const u = ctx.rng();
         let acc = 0;
-        for (let k = 1; k < q.length; k++) {
+        for (let k = 0; k < q.length; k++) {
             acc += q[k];
             if (u < acc) return k;
         }
