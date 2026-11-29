@@ -93,8 +93,8 @@ export function resolveRuntime(config: RuntimeConfig): RuntimeHooks {
  */
 export function defaultRuntimeConfig(params: GameParams): RuntimeConfig {
     return {
-        initMap: { rule: 'randomMap' },
-        refill: { rule: 'randomRefill' },
+        initMap: { rule: 'randomMap', params: { includeEmpty: true } },
+        refill: { rule: 'randomRefill', params: { includeEmpty: true } },
         fusion: { rule: 'tableLookup', params: { table: 'fusionTable' } },
         energy: { rule: 'tableLookup', params: { table: 'energyTable' } },
         respawn: { rule: 'randomRespawn', params: { resetHold: true, randomDir: false } },

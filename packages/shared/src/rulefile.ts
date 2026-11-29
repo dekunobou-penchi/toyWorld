@@ -215,8 +215,15 @@ export function ruleFileFromValues(v: BasicRuleValues): RuleFile {
     };
 }
 
+/**
+ * 旧形式の params からルールファイルを作る（過去の実験の再現用）。
+ * includeEmpty が入る前と同じ挙動にするため、空きマスは出さない。
+ */
 export function ruleFileFromParams(p: GameParams): RuleFile {
-    return ruleFileFromValues(valuesFromParams(p));
+    const rule = ruleFileFromValues(valuesFromParams(p));
+    rule.runtime.initMap = { rule: 'randomMap' };
+    rule.runtime.refill = { rule: 'randomRefill' };
+    return rule;
 }
 
 function paramsFrom(c: RuleConstants, o: RuleOperation, viewRange: number): GameParams {
