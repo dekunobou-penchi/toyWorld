@@ -87,7 +87,47 @@ export interface AdminStateMessage {
 }
 
 
+/** エージェント側の起動係（run_agent.py）が、実験計画の実行係の合図を受け取るために送る */
+export interface RunnerWatchMessage {
+  type: 'runner_watch';
+}
+
+/** 実験計画の 1 本ぶんの情報（起動係がエージェントに環境変数で渡す） */
+export interface RunInfo {
+  plan: string;
+  /** 条件の番号（0 から） */
+  condition: number;
+  /** 何回目か（0 から） */
+  repeat: number;
+  seed: number;
+  /** 軸の場所 → この条件での値 */
+  values: Record<string, number | string | boolean>;
+  /** 実験名（ログのフォルダ名の一部） */
+  experiment: string;
+  /** 開始に必要なエージェントの数と、1 本の長さ */
+  agents: number;
+  ticks: number;
+}
+
+/** 次の実験を初期化して、エージェントの join を待っている（起動係はエージェントを起動し直す） */
+export interface RunWaitingMessage {
+  type: 'run_waiting';
+  run: RunInfo;
+}
+
+/** 実験が終わった・止まった（起動係はエージェントを止める） */
+export interface RunEndedMessage {
+  type: 'run_ended';
+  run: RunInfo;
+  /** done = 最後まで回った、aborted = 中止・エージェントの切断でやり直し */
+  reason: 'done' | 'aborted';
+  /** 計画の状態（finished なら全部終わった） */
+  status: string;
+}
+
 export type ServerMessage =
+  | RunWaitingMessage
+  | RunEndedMessage
   | JoinedMessage
   | JoinFailedMessage
   | StateMessage
@@ -95,4 +135,4 @@ export type ServerMessage =
   | GameStateMessage
   | AdminStateMessage
 
-export type ClientMessage = JoinMessage | ActionMessage | AdminJoinMessage;
+export type ClientMessage = JoinMessage | ActionMessage | AdminJoinMessage | RunnerWatchMessage;

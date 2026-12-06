@@ -42,6 +42,19 @@ export function getAllConnections(): WebSocket[] {
   return Array.from(uidToConnection.values());
 }
 
+const watcherConnections = new Set<WebSocket>();
+
+/** 実験計画の合図を受け取る接続（エージェント側の起動係） */
+export function registerWatcher(ws: WebSocket): void {
+  watcherConnections.add(ws);
+}
+export function removeWatcher(ws: WebSocket): void {
+  watcherConnections.delete(ws);
+}
+export function getAllWatchers(): WebSocket[] {
+  return Array.from(watcherConnections.values());
+}
+
 export function registerAdmin(ws: WebSocket): void {
   adminConnections.add(ws);
 } 
