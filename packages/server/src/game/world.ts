@@ -40,11 +40,23 @@ export interface World {
     artifacts: Record<string, ArtifactValue>;
     /** 何回目のティックか（開始から数える。events.jsonl に記録する） */
     tick: number;
+    /** 実験計画の実行係が回している実験なら、その計画・条件・繰り返し（meta.json に記録する） */
+    planRun: PlanRunInfo | null;
+}
+
+export interface PlanRunInfo {
+    plan: string;
+    /** 条件の番号（0 から） */
+    condition: number;
+    /** 何回目か（0 から） */
+    repeat: number;
+    values: Record<string, number | string | boolean>;
+    seed: number;
 }
 
 export function createWorld(): World {
     return {
-        initialized: false, running: false, params: null, map: null, players: new Map(), energyTable: null, fusionTable: null, experimentName: null, logPath: null, rngs: null, runtimeConfig: null, runtime: null, ruleFile: null, ruleRef: null, artifacts: {}, tick: 0
+        initialized: false, running: false, params: null, map: null, players: new Map(), energyTable: null, fusionTable: null, experimentName: null, logPath: null, rngs: null, runtimeConfig: null, runtime: null, ruleFile: null, ruleRef: null, artifacts: {}, tick: 0, planRun: null
     }
 }
 
@@ -98,6 +110,7 @@ export function initWorld(rule: RuleFile, opts: { seed?: number; ref?: RuleRef |
   world.running = false;
   world.logPath = null;
   world.tick = 0;
+  world.planRun = null;
   world.initialized = true;
 }
 

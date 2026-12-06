@@ -89,4 +89,5 @@ export function deletePlan(name: string): void {
         try { deleteRule(c.rule); } catch { /* もう無ければそのまま */ }
     }
     rmSync(fileOf(name));
+    rmSync(join(ROOT, `${name}.runs.json`), { force: true });
 }

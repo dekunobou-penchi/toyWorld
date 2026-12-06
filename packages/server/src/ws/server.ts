@@ -1,7 +1,8 @@
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Server } from 'node:http';
 import { handleMessage } from './handlers.js';
-import { removeAdmin, removeConnection } from './connection.js';
+import { getUid, removeAdmin, removeConnection } from './connection.js';
+import { runAfterLeave } from '../game/hooks.js';
 
 
 
@@ -24,7 +25,9 @@ export function setupWebSocketServer(server: Server): WebSocketServer {
     ws.on('close', () => {
       // 切断ログ
       console.log('Disconnected');
+      const uid = getUid(ws);
       removeConnection(ws);
+      if (uid !== undefined) runAfterLeave(uid);
       removeAdmin(ws);
     });
   });

@@ -5,7 +5,7 @@ import { setupWebSocketServer } from './ws/server.js';
 import { getWorld } from './game/world.js';
 import { createAdminRouter } from './http/admin.js';
 import { createRulesRouter } from './http/rules.js';
-import { createPlansRouter } from './http/plans.js';
+import { createPlansRouter, createRunnerRouter } from './http/plans.js';
 
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -23,6 +23,7 @@ app.use(express.json({limit: '10mb'}));
 app.use('/api/admin', createAdminRouter());
 app.use('/api/rules', createRulesRouter());
 app.use('/api/plans', createPlansRouter());
+app.use('/api/runner', createRunnerRouter());
 
 server.listen(PORT, () => {
   console.log(`[server] listening on http://localhost:${PORT}`);

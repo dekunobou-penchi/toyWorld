@@ -1,17 +1,10 @@
 import { Router } from "express";
-import { getWorld, initWorld, startGame, stopGame } from "../game/world.js";
+import { getWorld, initWorld } from "../game/world.js";
 import { checkRuleFile, DEFAULT_GAME_PARAMS, ruleFileFromParams, type GameParams, type RuleFile, type RuleRef } from "@game/shared";
-import { basename } from "node:path";
-import { getRule, LibraryError, lockRule } from "../rules/library.js";
-import { getConnection } from "../ws/connection.js";
-import { createTickTimer } from "../game/ticker.js";
-import { GameStateMessage } from "@game/shared";
-import { getAllConnections } from "../ws/connection.js";
-import { transitionTurn } from "../game/transition.js";
-import { StateMessage } from "@game/shared";
-import { View } from "../game/view.js";
-import { setupWorldLog, writeMeta } from "../game/worldlog.js";
+import { getRule, LibraryError } from "../rules/library.js";
 import { broadcastAdminState } from "../game/tick.js";
+import { startExperiment, stopExperiment } from "../game/experiment.js";
+import { isRunnerActive } from "../plans/runner.js";
 
 
 export function createAdminRouter(): Router {
@@ -24,6 +17,10 @@ export function createAdminRouter(): Router {
      * seed を渡すとルールファイルのシードを上書きする
      */
     router.post('/init', (req, res) => {
+        if (isRunnerActive()) {
+            res.status(409).json({ ok: false, error: 'runner_active', message: '実験計画を実行中です' });
+            return;
+        }
         const body = (req.body ?? {}) as { rule?: RuleRef; ruleFile?: unknown; params?: GameParams; seed?: unknown; experimentName?: unknown };
         let rule: unknown;
         let ref: RuleRef | null = null;
@@ -68,74 +65,26 @@ export function createAdminRouter(): Router {
     );
 
     router.post('/start', (_req, res) => {
-        const ok = startGame();
-        if (!ok) {
-            res.status(400).json({ ok: false, error: 'not_initialized'});
+        if (isRunnerActive()) {
+            res.status(409).json({ ok: false, error: 'runner_active', message: '実験計画を実行中です。Admin の実験計画から操作してください' });
             return;
         }
-        const world = getWorld();
-        if(world.params === null) {
-            res.status(500).json({ok: false, error: 'server_error'});
+        const r = startExperiment();
+        if (!r.ok) {
+            res.status(r.error === 'server_error' ? 500 : 400).json({ ok: false, error: r.error });
             return;
         }
-        //実験名のヌルチェック
-        if(world.experimentName === null){
-            res.status(400).json({ ok: false, error: 'experimentname_null'});
-            return;
-        }
-
-        //実験名をworldのパラメーターとして入力
-        const path = setupWorldLog(world.experimentName);
-        world.logPath = path;
-        writeMeta(world);
-
-        // ライブラリのルールを使っていたら、その版をロックする
-        if (world.ruleRef !== null) {
-            try {
-                lockRule(world.ruleRef, basename(path));
-            } catch (err) {
-                console.error('[rules] ロックに失敗しました', err);
-            }
-        }
-
-
-        if(world.params.transition === "person"){
-            createTickTimer(world.params);
-        } else if(world.params.transition === "agent"){
-            //transitionTurn(world);
-            for (const p of world.players.values()){
-                    
-                    const ws = getConnection(p.uid);
-                    if(ws === undefined) {
-                        continue;
-                    }
-                    const state: StateMessage = {
-                        type: 'state',
-                        you: p,
-                        view: View(world, p),
-                        sysmsg: null,
-                    };
-            
-                    ws.send(JSON.stringify(state));
-                }
-        }
-        broadcastGameState(true, false);
         res.json({ok: true});
     });
 
     router.post('/stop', (_req, res) => {
-        stopGame();
-        broadcastGameState(false, false);
+        if (isRunnerActive()) {
+            res.status(409).json({ ok: false, error: 'runner_active', message: '実験計画を実行中です。Admin の実験計画から中止してください' });
+            return;
+        }
+        stopExperiment();
         res.json({ok: true});
     })
 
     return router;
-}
-
-function broadcastGameState(running: boolean , reset: boolean): void {
-  const msg: GameStateMessage = { type: 'game_state', running , reset};
-  const connections = getAllConnections();
-  for (const ws of connections) {
-    ws.send(JSON.stringify(msg));
-  }
 }
