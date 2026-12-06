@@ -1,7 +1,7 @@
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Server } from 'node:http';
 import { handleMessage } from './handlers.js';
-import { getUid, removeAdmin, removeConnection } from './connection.js';
+import { getUid, removeAdmin, removeConnection, removeWatcher } from './connection.js';
 import { runAfterLeave } from '../game/hooks.js';
 
 
@@ -29,6 +29,7 @@ export function setupWebSocketServer(server: Server): WebSocketServer {
       removeConnection(ws);
       if (uid !== undefined) runAfterLeave(uid);
       removeAdmin(ws);
+      removeWatcher(ws);
     });
   });
 

@@ -6,9 +6,9 @@ import { findFreePosition } from '@game/shared';
 import { randomUUID } from 'node:crypto';
 import { getWorld } from '../game/world.js';
 import { ERROR_CODES } from "@game/shared";
-import { registerConnection, getConnection, getUid, registerAdmin } from "./connection.js";
+import { registerConnection, getConnection, getUid, registerAdmin, registerWatcher } from "./connection.js";
 import { transitionTurn } from "../game/transition.js";
-import { runAfterJoin } from "../game/hooks.js";
+import { runAfterJoin, runAfterWatch } from "../game/hooks.js";
 
 // handleMessage 関数の外、import の下あたり
 //const connectionToUid = new Map<WebSocket, string>();
@@ -127,6 +127,11 @@ export function handleMessage(ws: WebSocket, data: RawData): void {
 
           if (msg.type === 'admin_join'){
             registerAdmin(ws);
+          }
+
+          if (msg.type === 'runner_watch'){
+            registerWatcher(ws);
+            runAfterWatch(ws);
           }
 
 }

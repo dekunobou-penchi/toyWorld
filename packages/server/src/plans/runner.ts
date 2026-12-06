@@ -1,8 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { runSeed, type RuleRef } from "@game/shared";
+import { runSeed, type RuleRef, type RunEndedMessage, type RunInfo, type RunWaitingMessage } from "@game/shared";
+import type { WebSocket } from "ws";
 import { getRule, LibraryError } from "../rules/library.js";
-import { onAfterJoin, onAfterLeave, onAfterTick } from "../game/hooks.js";
+import { onAfterJoin, onAfterLeave, onAfterTick, onAfterWatch } from "../game/hooks.js";
+import { getAllWatchers } from "../ws/connection.js";
 import { startExperiment, stopExperiment } from "../game/experiment.js";
 import { getWorld, initWorld } from "../game/world.js";
 import { broadcastAdminState } from "../game/tick.js";
@@ -14,7 +16,14 @@ import { getPlan, type PlanEntry } from "./library.js";
  * 順番は「繰り返し 1 回目の全条件 → 2 回目の全条件 → …」（途中で止めても、条件が一通りそろうように）。
  * 進み具合は data/plans/<計画名>.runs.json に残すので、止めても終わった実験の続きから再開できる。
  * 同時に回せる計画は 1 つ。回している間は Admin の初期化・開始・停止は使えない。
+ *
+ * エージェント側の起動係（scripts/run_agent.py）には、runner_watch で登録した接続に合図を送る。
+ *   run_waiting：次の実験を初期化してエージェントを待っている → 起動係はエージェントを起動し直す
+ *   run_ended  ：実験が終わった・止まった → 起動係はエージェントを止める
+ * 実行中にエージェントが切断したら、その実験は最初からやり直す（同じ実験で MAX_RETRIES 回まで）。
  */
+
+const MAX_RETRIES = 3;
 
 export interface RunRecord {
     condition: number;
@@ -59,6 +68,26 @@ const runsFileOf = (plan: string) => join(ROOT, `${plan}.runs.json`);
 
 let entry: PlanEntry | null = null;
 let state: RunnerState = idleState();
+/** 今の実験を切断のせいでやり直した回数 */
+let retries = 0;
+
+function runInfo(run: RunRecord): RunInfo {
+    return {
+        plan: entry?.name ?? "",
+        condition: run.condition,
+        repeat: run.repeat,
+        seed: run.seed,
+        values: entry?.conditions[run.condition]?.values ?? {},
+        experiment: `${entry?.name ?? ""}_c${run.condition + 1}_r${run.repeat + 1}`,
+        agents: state.agentsRequired,
+        ticks: state.ticks,
+    };
+}
+
+function sendWatchers(msg: RunWaitingMessage | RunEndedMessage, only?: WebSocket): void {
+    const data = JSON.stringify(msg);
+    for (const ws of only ? [only] : getAllWatchers()) ws.send(data);
+}
 
 function idleState(): RunnerState {
     return { status: "idle", plan: null, current: null, tick: 0, ticks: 0, agents: 0, agentsRequired: 0, pauseRequested: false, runs: [], message: null };
@@ -98,6 +127,7 @@ export function startPlan(name: string): RunnerState {
     if (isRunnerActive()) throw new LibraryError("locked", `計画 ${state.plan} を実行中です`);
     if (getWorld().running) throw new LibraryError("locked", "実験が動いています。Admin で停止してから実行してください");
     entry = getPlan(name);
+    retries = 0;
     const runs = loadRuns(entry);
     state = {
         ...idleState(),
@@ -126,7 +156,10 @@ export function abortPlan(): RunnerState {
         stopExperiment(true);
         if (run && world.logPath !== null) run.aborted.push(basename(world.logPath));
     }
-    if (run) run.startedAt = null;
+    if (run) {
+        run.startedAt = null;
+        sendWatchers({ type: "run_ended", run: runInfo(run), reason: "aborted", status: "stopped" });
+    }
     state.status = "stopped";
     state.current = null;
     state.pauseRequested = false;
@@ -166,13 +199,14 @@ function next(): void {
         return;
     }
     const world = getWorld();
-    world.experimentName = `${entry.name}_c${run.condition + 1}_r${run.repeat + 1}`;
+    world.experimentName = runInfo(run).experiment;
     world.planRun = { plan: entry.name, condition: run.condition, repeat: run.repeat, values: cond.values, seed: run.seed };
     state.current = index;
     state.status = "waiting_agents";
     state.tick = 0;
-    state.message = null;
+    state.message = retries > 0 ? `エージェントが切断したので、この実験をやり直しています（${retries} 回目）` : null;
     broadcastAdminState(world);
+    sendWatchers({ type: "run_waiting", run: runInfo(run) });
     maybeBegin();
 }
 
@@ -204,19 +238,56 @@ function onTick(): void {
     run.endedAt = new Date().toISOString();
     run.experiment = world.logPath !== null ? basename(world.logPath) : null;
     state.tick = world.tick;
+    retries = 0;
     saveRuns();
+    const remaining = state.runs.some((r) => r.status === "pending");
+    sendWatchers({ type: "run_ended", run: runInfo(run), reason: "done", status: remaining ? (state.pauseRequested ? "paused" : "continuing") : "finished" });
+    // 次の実験を初期化するまでの間に起動係がエージェントを止めても、切断扱い（やり直し）にしない
+    state.status = "waiting_agents";
+    state.current = null;
     // tick の処理を終えてから次へ
     setImmediate(next);
 }
 
-/** エージェント待ちの間に切断したプレイヤーは数に入れない */
+/**
+ * エージェント待ちの間に切断したプレイヤーは数に入れない。
+ * 実行中に切断したら、その実験を最初からやり直す（ログは残して aborted に記録）。
+ */
 function onLeave(uid: string): void {
-    if (state.status !== "waiting_agents") return;
     const world = getWorld();
-    world.players.delete(uid);
-    broadcastAdminState(world);
+    if (!world.players.has(uid)) return;
+    if (state.status === "waiting_agents") {
+        world.players.delete(uid);
+        broadcastAdminState(world);
+        return;
+    }
+    if (state.status !== "running" || state.current === null) return;
+    const run = state.runs[state.current];
+    stopExperiment(true);
+    if (world.logPath !== null) run.aborted.push(basename(world.logPath));
+    run.startedAt = null;
+    saveRuns();
+    sendWatchers({ type: "run_ended", run: runInfo(run), reason: "aborted", status: "retrying" });
+    retries += 1;
+    if (retries > MAX_RETRIES) {
+        state.status = "error";
+        state.current = null;
+        state.message = `エージェントの切断が続いたので止めました（同じ実験で ${MAX_RETRIES} 回やり直しました）。エージェントを確かめてから「実行」を押してください`;
+        retries = 0;
+        broadcastAdminState(world);
+        return;
+    }
+    setImmediate(next);
+}
+
+/** 起動係が後からつないだとき、今エージェントを待っている実験があれば知らせる */
+function onWatch(ws: WebSocket): void {
+    if (state.status === "waiting_agents" && state.current !== null) {
+        sendWatchers({ type: "run_waiting", run: runInfo(state.runs[state.current]) }, ws);
+    }
 }
 
 onAfterTick(onTick);
 onAfterJoin(maybeBegin);
 onAfterLeave(onLeave);
+onAfterWatch(onWatch);
