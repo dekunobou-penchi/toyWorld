@@ -334,6 +334,11 @@ function PlanDetail({ entry, library, onDeleted, onMessage }: { entry: api.PlanE
                     </table>
                 </div>
                 <div className="row" style={{ marginTop: 0 }}>
+                    <span>まとめ（CSV）：</span>
+                    <a className="btn" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={`/api/plans/${encodeURIComponent(entry.name)}/summary.csv`}>実験ごと</a>
+                    <a className="btn" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={`/api/plans/${encodeURIComponent(entry.name)}/summary_agents.csv`}>エージェントごと</a>
+                </div>
+                <div className="row" style={{ marginTop: 0 }}>
                     <button className="btn" disabled={anyLocked} title={anyLocked ? "実験に使った条件があるので削除できません" : undefined} onClick={remove}>この計画を削除</button>
                 </div>
             </div>

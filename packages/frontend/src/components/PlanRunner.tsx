@@ -132,6 +132,11 @@ export function PlanRunner() {
             </p>
           )}
           {isRunnerPlan && runner.message && <p>{runner.message}</p>}
+          <p>
+            まとめ（CSV）：<a href={`/api/plans/${encodeURIComponent(plan.name)}/summary.csv`}>実験ごと</a>
+            {" ／ "}<a href={`/api/plans/${encodeURIComponent(plan.name)}/summary_agents.csv`}>エージェントごと</a>
+            （終わった実験の分だけ。ログから数えるので少し時間がかかることがあります）
+          </p>
           <table>
             <thead>
               <tr>
