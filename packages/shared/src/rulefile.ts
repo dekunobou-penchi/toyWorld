@@ -69,7 +69,9 @@ export function bakeArtifact(
         if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`overrides の ${key} が数値ではありません`);
         if (type === 'table1d' || type === 'distribution') {
             const id = Number(key);
-            if (!Number.isInteger(id) || id < 1 || id > N) throw new Error(`overrides のキー ${key} は 1〜${N} の ID です`);
+            // 分布だけは 0 番（空きマスの割合）も直せる
+            const min = type === 'distribution' ? 0 : 1;
+            if (!Number.isInteger(id) || id < min || id > N) throw new Error(`overrides のキー ${key} は ${min}〜${N} の ID です`);
             (out as number[])[id] = v;
         } else {
             const [a, b] = key.split(',').map(Number);
