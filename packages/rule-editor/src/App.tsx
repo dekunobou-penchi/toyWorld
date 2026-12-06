@@ -14,6 +14,7 @@ import * as api from "./api";
 import { ArtifactEditor } from "./components/ArtifactEditor";
 import { HookEditor } from "./components/HookEditor";
 import { Library } from "./components/Library";
+import { Plans } from "./components/Plans";
 import { Nav } from "./components/Nav";
 import { SettingsEditor } from "./components/SettingsEditor";
 import { artifactTypeOf, changeN, clone, errorsFor, rebakeAll, type Selection } from "./model";
@@ -35,7 +36,7 @@ function stripMarks(x: unknown): RuleFile {
 }
 
 export function App() {
-    const [view, setView] = useState<"editor" | "library">("editor");
+    const [view, setView] = useState<"editor" | "library" | "plans">("editor");
     const [rule, setRule] = useState<RuleFile>(newRule);
     const [name, setName] = useState("new-rule");
     const [version, setVersion] = useState<number | null>(null);
@@ -209,6 +210,15 @@ export function App() {
         );
     }
 
+    if (view === "plans") {
+        return (
+            <div className="app">
+                <div className="titlebar">toyWorld ルールエディタ</div>
+                <Plans library={library} onBack={() => setView("editor")} onRefreshLibrary={refreshLibrary} />
+            </div>
+        );
+    }
+
     const versions = library.filter((r) => r.name === name).sort((a, b) => b.version - a.version);
     const selErrors = errorsFor(errors, sel);
     const selWarnings = errorsFor(warnings, sel);
@@ -279,6 +289,7 @@ export function App() {
                     <input ref={fileInput} type="file" accept=".json" style={{ display: "none" }}
                         onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ""; }} />
                     <button className="btn" onClick={exportFile}>書き出し</button>
+                    <button className="btn" onClick={() => { refreshLibrary(); setView("plans"); }}>実験計画</button>
                     {locked
                         ? <button className="btn primary" onClick={editAsNewVersion}>新しいバージョンとして編集</button>
                         : <button className="btn primary" disabled={errors.length > 0} title={errors.length > 0 ? "エラーがあると保存できません" : undefined} onClick={save}>ライブラリに保存</button>}

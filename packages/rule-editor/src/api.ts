@@ -1,4 +1,4 @@
-import type { RuleFile } from "@game/shared";
+import type { ExperimentPlan, PlanValue, RuleFile } from "@game/shared";
 
 /** ルールライブラリ（ゲームサーバーの /api/rules） */
 
@@ -57,4 +57,28 @@ export async function saveRule(name: string, rule: RuleFile, version?: number): 
 
 export async function deleteRule(name: string, version: number): Promise<void> {
     await call(`/api/rules/${encodeURIComponent(name)}/${version}`, { method: "DELETE" });
+}
+
+/** 実験計画（ゲームサーバーの /api/plans） */
+export interface PlanEntry {
+    name: string;
+    plan: ExperimentPlan;
+    conditions: { index: number; values: Record<string, PlanValue>; rule: { name: string; version: number } }[];
+    createdAt: string;
+}
+
+export async function listPlans(): Promise<PlanEntry[]> {
+    return (await call<{ plans: PlanEntry[] }>("/api/plans")).plans;
+}
+
+export async function createPlan(name: string, plan: ExperimentPlan): Promise<PlanEntry> {
+    return (await call<{ entry: PlanEntry }>("/api/plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, plan }),
+    })).entry;
+}
+
+export async function deletePlan(name: string): Promise<void> {
+    await call(`/api/plans/${encodeURIComponent(name)}`, { method: "DELETE" });
 }
