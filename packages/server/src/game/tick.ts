@@ -7,6 +7,7 @@ import { StateMessage } from "@game/shared";
 import { View } from "./view.js";
 import { writePlayerLog, writeWorldLog } from "./worldlog.js";
 import { World } from "./world.js";
+import { runAfterTick } from "./hooks.js";
 
 /** マップ上の今の分布と目標分布のズレ（目標分布を使うルールのときだけ） */
 function distributionGap(world: World): AdminStateMessage["distribution"] {
@@ -99,5 +100,6 @@ export function runTick(): void{
     }
 
     broadcastAdminState(world)
+    runAfterTick();
 
 }

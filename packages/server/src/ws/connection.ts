@@ -5,6 +5,9 @@ const uidToConnection = new Map<string, WebSocket>();
 const adminConnections = new Set<WebSocket>();
 // 登録（両方に set）
 export function registerConnection(ws: WebSocket, uid: string): void {
+  // 同じ接続で入り直したときは、前の uid の対応を消す（残すと同じ接続に二重に送ってしまう）
+  const old = connectionToUid.get(ws);
+  if (old !== undefined) uidToConnection.delete(old);
   // 両方の Map に入れる
   connectionToUid.set(ws, uid); 
   uidToConnection.set(uid, ws);
@@ -37,6 +40,19 @@ export function getConnection(uid: string): WebSocket | undefined {
 
 export function getAllConnections(): WebSocket[] {
   return Array.from(uidToConnection.values());
+}
+
+const watcherConnections = new Set<WebSocket>();
+
+/** 実験計画の合図を受け取る接続（エージェント側の起動係） */
+export function registerWatcher(ws: WebSocket): void {
+  watcherConnections.add(ws);
+}
+export function removeWatcher(ws: WebSocket): void {
+  watcherConnections.delete(ws);
+}
+export function getAllWatchers(): WebSocket[] {
+  return Array.from(watcherConnections.values());
 }
 
 export function registerAdmin(ws: WebSocket): void {

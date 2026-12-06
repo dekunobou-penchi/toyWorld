@@ -1,12 +1,14 @@
 import { RawData } from "ws";
 import {  type WebSocket } from 'ws';
-import type {  ClientMessage, Player, JoinedMessage, JoinFailedMessage, ErrorMessage} from '@game/shared';
+import type {  ClientMessage, Player, JoinedMessage, JoinFailedMessage, ErrorMessage, StateMessage} from '@game/shared';
+import { View } from '../game/view.js';
 import { findFreePosition } from '@game/shared';
 import { randomUUID } from 'node:crypto';
 import { getWorld } from '../game/world.js';
 import { ERROR_CODES } from "@game/shared";
-import { registerConnection, getConnection, getUid, registerAdmin } from "./connection.js";
+import { registerConnection, getConnection, getUid, registerAdmin, registerWatcher } from "./connection.js";
 import { transitionTurn } from "../game/transition.js";
+import { runAfterJoin, runAfterWatch } from "../game/hooks.js";
 
 // handleMessage 関数の外、import の下あたり
 //const connectionToUid = new Map<WebSocket, string>();
@@ -45,6 +47,10 @@ export function handleMessage(ws: WebSocket, data: RawData): void {
     
             
     
+            // 同じ接続で入り直したときは、前のプレイヤーを消す（残すと行動しないプレイヤーが残って agent モードが止まる）
+            const prevUid = getUid(ws);
+            if (prevUid !== undefined) world.players.delete(prevUid);
+
             //uidの発行
             const uid = randomUUID();
             const player: Player = {
@@ -74,6 +80,13 @@ export function handleMessage(ws: WebSocket, data: RawData): void {
               params: world.params,
             };
             ws.send(JSON.stringify(joined));
+            // agent モードで動いている途中に入ったプレイヤーには、すぐ最初の状態を送る
+            // （送らないと、そのプレイヤーの行動を待ったまま tick が進まなくなる）
+            if (world.running && world.params.transition === 'agent') {
+              const state: StateMessage = { type: 'state', you: player, view: View(world, player), sysmsg: null };
+              ws.send(JSON.stringify(state));
+            }
+            runAfterJoin();
     
           };
 
@@ -114,6 +127,11 @@ export function handleMessage(ws: WebSocket, data: RawData): void {
 
           if (msg.type === 'admin_join'){
             registerAdmin(ws);
+          }
+
+          if (msg.type === 'runner_watch'){
+            registerWatcher(ws);
+            runAfterWatch(ws);
           }
 
 }
