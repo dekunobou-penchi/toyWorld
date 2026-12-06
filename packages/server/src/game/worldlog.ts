@@ -1,12 +1,16 @@
 
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { Player, timeStamp } from "@game/shared";
 import { join } from 'node:path';
 import { getWorld, World } from './world.js';
 import { View } from './view.js';
 export function setupWorldLog(experimentname: string): string{
     const exp = `exp_${timeStamp()}_${experimentname}`;
-    const path = join(process.cwd(), '..', '..','data','experiments', exp);
+    const root = join(process.cwd(), '..', '..','data','experiments');
+    mkdirSync(root, { recursive: true });
+    // 同じ分に同じ名前の実験を始めたとき（中止してすぐやり直したときなど）は _2, _3 … を付ける
+    let path = join(root, exp);
+    for (let i = 2; existsSync(path); i++) path = join(root, `${exp}_${i}`);
     mkdirSync(path);
 
     return path;
@@ -17,6 +21,7 @@ export function writeMeta(world: World){
    
     const meta = {
         experimentName: world.experimentName,
+        plan: world.planRun,
         rule: world.ruleRef,
         ruleFile: world.ruleFile,
         params: world.params,

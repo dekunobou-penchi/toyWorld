@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from "react";
 import { AdminContext } from "../context/AdminContext";
 import { AdminMapView } from "../components/AdminMapView";
+import { PlanRunner } from "../components/PlanRunner";
 
 interface LibrarySummary {
   name: string;
@@ -116,6 +117,8 @@ export function Admin() {
           </tbody>
         </table>
       </div>
+
+      <PlanRunner />
 
       <div>
         <h3>初期化</h3>
