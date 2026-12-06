@@ -3,6 +3,7 @@ import { checkPlan, expandPlan, type ExperimentPlan } from "@game/shared";
 import { getRule, LibraryError } from "../rules/library.js";
 import { createPlan, deletePlan, getPlan, listPlans } from "../plans/library.js";
 import { abortPlan, getRunnerState, loadRuns, requestPause, startPlan } from "../plans/runner.js";
+import { planSummary } from "../plans/summary.js";
 
 function sendError(res: Response, err: unknown): void {
     if (err instanceof LibraryError) {
@@ -59,6 +60,21 @@ export function createPlansRouter(): Router {
             sendError(res, err);
         }
     });
+
+    // まとめの CSV：summary.csv（実験ごと）、summary_agents.csv（エージェントごと）
+    for (const file of ["summary.csv", "summary_agents.csv"] as const) {
+        router.get(`/:name/${file}`, async (req, res) => {
+            try {
+                const s = await planSummary(req.params.name);
+                res.setHeader("Content-Type", "text/csv; charset=utf-8");
+                res.setHeader("Content-Disposition", `attachment; filename="${req.params.name}_${file}"`);
+                // Excel でも文字化けしないように BOM を付ける
+                res.send("\uFEFF" + (file === "summary.csv" ? s.runs : s.agents));
+            } catch (err) {
+                sendError(res, err);
+            }
+        });
+    }
 
     // 計画を実行する（途中まで終わっていれば続きから）
     router.post("/:name/run", (req, res) => {

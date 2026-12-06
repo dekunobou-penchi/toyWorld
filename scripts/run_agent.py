@@ -12,13 +12,16 @@
     python run_agent.py -- python sarsa.py --log {run_dir}/transitions.jsonl
 
 エージェントが 2 体いる計画なら、この起動係を 2 つ動かす（別々のエージェントでもいい）。
+同じエージェントを 2 体動かすときは --seed-offset を変えておく（同じシードだと同じ乱数で動いてしまう）:
+    python run_agent.py --seed-offset 0    -- python sarsa.py
+    python run_agent.py --seed-offset 1000 -- python sarsa.py
 
 エージェントには、今の実験の情報を環境変数で渡す:
     TW_SERVER      ゲームサーバーの URL（--server の値）
     TW_PLAN        計画の名前
     TW_CONDITION   条件の番号（1 から）
     TW_REPEAT      何回目か（1 から）
-    TW_SEED        この実験のシード
+    TW_SEED        この実験のシード（+ --seed-offset）
     TW_VALUES      この条件で振ったパラメータの値（JSON。例 {"runtime.refill.params.alpha": 0.2}）
     TW_EXPERIMENT  実験名（例 lambda-sweep_c3_r2）
     TW_TICKS       1 本の長さ（tick）
@@ -46,8 +49,9 @@ def log(msg: str) -> None:
 
 
 class Launcher:
-    def __init__(self, server: str, command: list[str], log_dir: str, once: bool):
+    def __init__(self, server: str, command: list[str], log_dir: str, once: bool, seed_offset: int = 0):
         self.server = server
+        self.seed_offset = seed_offset
         self.command = command
         self.log_dir = log_dir
         self.once = once
@@ -63,7 +67,7 @@ class Launcher:
         fields = {
             "experiment": experiment,
             "run_dir": run_dir,
-            "seed": str(run["seed"]),
+            "seed": str(run["seed"] + self.seed_offset),
             "plan": run["plan"],
             "condition": str(run["condition"] + 1),
             "repeat": str(run["repeat"] + 1),
@@ -82,7 +86,7 @@ class Launcher:
             "TW_RUN_DIR": run_dir,
         }
         values = ", ".join(f"{k.split('.')[-1]}={v}" for k, v in run["values"].items()) or "軸なし"
-        log(f"開始: {experiment}（{values}、シード {run['seed']}）")
+        log(f"開始: {experiment}（{values}、シード {fields['seed']}）")
         # 新しいセッションで起動して、止めるときは子プロセスごと止める
         self.proc = await asyncio.create_subprocess_exec(*args, env=env, start_new_session=True)
         self.current = experiment
@@ -139,12 +143,13 @@ def main() -> None:
     p.add_argument("--server", default="ws://localhost:3000", help="ゲームサーバーの WebSocket の URL")
     p.add_argument("--log-dir", default="runs", help="実験ごとのフォルダを作る場所（TW_RUN_DIR）")
     p.add_argument("--once", action="store_true", help="計画が全部終わったら起動係も終わる")
+    p.add_argument("--seed-offset", type=int, default=0, help="エージェントに渡すシード（TW_SEED）に足す数。同じエージェントを複数動かすときに変える")
     opts = p.parse_args(sys.argv[1:i])
     command = sys.argv[i + 1:]
     if not command:
         print("-- の後ろにエージェントのコマンドがありません", file=sys.stderr)
         sys.exit(2)
-    launcher = Launcher(opts.server, command, opts.log_dir, opts.once)
+    launcher = Launcher(opts.server, command, opts.log_dir, opts.once, opts.seed_offset)
     try:
         asyncio.run(launcher.run())
     except KeyboardInterrupt:
