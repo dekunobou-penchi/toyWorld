@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { Player, RuleFile } from "@game/shared";
+import { effectiveTargetDistribution, type Player, type RuleFile } from "@game/shared";
 import { getPlan } from "./library.js";
 import { loadRuns } from "./runner.js";
 
@@ -39,11 +39,9 @@ interface RunStats {
 }
 
 function targetOf(rule: RuleFile): number[] | null {
-    for (const hook of ["refill", "initMap"] as const) {
-        const name = rule.runtime[hook]?.params?.target;
-        if (typeof name === "string" && Array.isArray(rule.artifacts[name]?.baked)) return rule.artifacts[name].baked as number[];
-    }
-    return null;
+    // 空きマスの割合（densityRefill などの emptyShare）も含めた目標
+    const artifacts = Object.fromEntries(Object.entries(rule.artifacts).map(([k, a]) => [k, a.baked]));
+    return effectiveTargetDistribution(rule.runtime, artifacts);
 }
 
 async function* lines(file: string): AsyncGenerator<string> {
@@ -69,7 +67,7 @@ export async function runStats(experiment: string): Promise<RunStats | null> {
         ticks++;
         const counts = new Array(N + 1).fill(0);
         let cells = 0, e = 0;
-        for (const row of w.map.data) for (const v of row) { cells++; e += energy[v] ?? 0; if (v >= 0 && v <= N) counts[v]++; }
+        for (const row of w.map.data) for (const v of row) { cells++; e += v === 0 ? 0 : energy[v] ?? 0; if (v >= 0 && v <= N) counts[v]++; }
         energySum += e / cells;
         emptySum += counts[0] / cells;
         if (target) l1Sum += target.reduce((a, p, k) => a + Math.abs(p - counts[k] / cells), 0);

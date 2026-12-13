@@ -1,5 +1,6 @@
 import {
     createRng,
+    effectiveTargetDistribution,
     createRngSet,
     gameParamsFromRuleFile,
     resolveRuntime,
@@ -10,7 +11,6 @@ import {
     type RuleFile,
     type RuntimeHooks,
 } from "@game/shared";
-import { targetNameOf } from "./model";
 
 /*
  * プレビュー用：サーバーと同じルールのコードをブラウザで動かす。
@@ -177,8 +177,8 @@ export function simulateRefill(rule: RuleFile, opt: RefillSimOptions): RefillSim
     const refillRng = createRngSet(rule.constants.seed).refill;
     const agentRng = createRng(rule.constants.seed ^ 0x5bd1e995);
     const ctx = ctxOf(rule, map, refillRng);
-    const tName = targetNameOf(rule);
-    const target = tName !== null && Array.isArray(rule.artifacts[tName]?.baked) ? (rule.artifacts[tName].baked as number[]) : null;
+    // 空きマスの割合（densityRefill などの emptyShare）も含めた目標
+    const target = effectiveTargetDistribution(rule.runtime, Object.fromEntries(Object.entries(rule.artifacts).map(([k, a]) => [k, a.baked])));
 
     const M = nx * ny;
     const l1Series: number[] = [];

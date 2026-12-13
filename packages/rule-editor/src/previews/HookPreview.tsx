@@ -1,6 +1,7 @@
 import { Component, useMemo, useState, type ReactNode } from "react";
 import { createRngSet, type Direction, type HookName, type RuleFile, type ViewCell } from "@game/shared";
-import { energyColor, targetNameOf } from "../model";
+import { energyColor } from "../model";
+import { effectiveTargetDistribution } from "@game/shared";
 import { binomialPmf, binomialSd, ctxOf, fakePlayer, initialMap, runtimeOf, simulateRefill, type RefillSimResult } from "../sim";
 
 /** ③ runtime のプレビュー（フックごと） */
@@ -68,19 +69,40 @@ export function MapView({ map, energy, highlight, agent }: {
     );
 }
 
+/** 実行ルールが目標にしている分布（空きマスの割合を含む） */
+function targetOf(rule: RuleFile): number[] | null {
+    return effectiveTargetDistribution(rule.runtime, Object.fromEntries(Object.entries(rule.artifacts).map(([k, a]) => [k, a.baked])));
+}
+
+/** 分布どおりに並んだときの 1 マスあたりのエネルギー Σ p(k)·e(k)（空きマスは 0） */
+function targetDensity(target: readonly number[], energy: readonly number[]): number {
+    return target.reduce((a, p, k) => a + (k === 0 ? 0 : p * (energy[k] ?? 0)), 0);
+}
+
 function InitMapPreview({ rule }: { rule: RuleFile }) {
     const map = useMemo(() => initialMap(rule), [rule]);
     const N = rule.constants.N;
     const energy = (rule.artifacts.energyTable?.baked as number[]) ?? [];
     const counts = new Array(N + 1).fill(0);
     for (const row of map) for (const v of row) if (v >= 0 && v <= N) counts[v]++;
-    const tName = targetNameOf(rule);
-    const target = tName ? (rule.artifacts[tName]?.baked as number[] | undefined) : undefined;
+    const target = targetOf(rule) ?? undefined;
+    const cells = rule.constants.nx * rule.constants.ny;
+    const density = counts.reduce((a, c, k) => a + (k === 0 ? 0 : c * (energy[k] ?? 0)), 0) / cells;
     return (
         <>
             <fieldset className="box">
                 <legend>初期マップ（シード {rule.constants.seed}）</legend>
                 <MapView map={map} energy={energy} />
+            </fieldset>
+            <fieldset className="box">
+                <legend>エネルギーの量</legend>
+                <table className="grid">
+                    <tbody>
+                        <tr><th scope="row">1 マスあたりのエネルギー（密度）</th><td className="num">{density.toFixed(3)}{target && `（目標 ${targetDensity(target, energy).toFixed(3)}）`}</td></tr>
+                        <tr><th scope="row">マップ全体のエネルギー</th><td className="num">{(density * cells).toFixed(0)}</td></tr>
+                        <tr><th scope="row">空きマスの割合</th><td className="num">{(counts[0] / cells).toFixed(3)}{target && `（目標 ${(target[0] ?? 0).toFixed(3)}）`}</td></tr>
+                    </tbody>
+                </table>
             </fieldset>
             <fieldset className="box">
                 <legend>個数</legend>
@@ -109,6 +131,8 @@ function RefillPreview({ rule }: { rule: RuleFile }) {
         [rule, taker, ticks, rate, burnIn],
     );
     const N = rule.constants.N;
+    const energy = (rule.artifacts.energyTable?.baked as number[]) ?? [];
+    const finalDensity = result.final.reduce((acc, p, k) => acc + (k === 0 ? 0 : p * (energy[k] ?? 0)), 0);
     // 見る ID：最初は割合（目標、なければ最後の割合）が違う ID を、大・中・小から 1 つずつ
     const [pickedRaw, setPicked] = useState<number[] | null>(null);
     const defaultPicks = useMemo(() => {
@@ -165,6 +189,8 @@ function RefillPreview({ rule }: { rule: RuleFile }) {
                         <tr><th scope="row">目標とのズレ（L1）</th><td className="num">{result.l1 === null ? "—（目標分布なし）" : result.l1.toFixed(3)}</td></tr>
                         <tr><th scope="row">偶然でも出る L1（95%）</th><td className="num">{result.l1Chance === null ? "—" : result.l1Chance.toFixed(3)}</td></tr>
                         <tr><th scope="row">偶然の範囲を外れた ID</th><td className="num">{result.target === null ? "—" : `${result.outside.length} / ${result.ids.length}（偶然でも約 ${result.outsideExpected!.toFixed(1)} 個）`}</td></tr>
+                        <tr><th scope="row">1 マスあたりのエネルギー（最後）</th><td className="num">{finalDensity.toFixed(3)}{result.target && `（目標 ${targetDensity(result.target, energy).toFixed(3)}）`}</td></tr>
+                        <tr><th scope="row">空きマスの割合（最後）</th><td className="num">{result.final[0].toFixed(3)}{result.target && `（目標 ${(result.target[0] ?? 0).toFixed(3)}）`}</td></tr>
                         <tr><th scope="row">取ったIDと同じIDが補充された割合</th><td className="num">{Math.round(result.sameRate * 100)}%</td></tr>
                         <tr><th scope="row">補充回数</th><td className="num">{result.refills}</td></tr>
                     </tbody>

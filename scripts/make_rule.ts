@@ -19,6 +19,8 @@
  *   --blocks 1-N               目標分布に入れる ID（"0-N" で空きマスも入れる。書式は "0,3,5-20" など）
  *   --randomBlocks 0-N         target = none のとき、randomMap・randomRefill が選ぶ ID
  *   --alpha 0.2                target を使うときの補充の α（目標に足りない分をどれだけ優先するか）
+ *   --emptyShare 0             target を使うときの空きマスの割合 s。指定すると densityMap・densityRefill を使い、
+ *                              ブロック同士の割合を保ったままマップのエネルギー量を (1 − s) 倍にする
  *   --observe forwardLine      見せ方：forwardLine / forwardLineThrough（透視）/ surround（周囲）/ cone（扇形）
  *   --range 0                  observe の広さ（0 なら forwardLine は viewRange、surround は 1、cone は 3）
  *
@@ -38,7 +40,7 @@ const defaults = {
     Estart: 1, Eend: 100, EmN: 3, EmNst: 10, EzN: 10, EzNst: 10,
     Mnup: 1, Mnpath: 1,
     viewRange: 5, lpInitial: 100, lpDecreasePerTick: 1, tickIntervalSec: 5, transition: "agent",
-    target: "none", lambda: 0.05, blocks: "1-N", randomBlocks: "0-N", alpha: 0.2, observe: "forwardLine", range: 0,
+    target: "none", lambda: 0.05, blocks: "1-N", randomBlocks: "0-N", alpha: 0.2, emptyShare: -1, observe: "forwardLine", range: 0,
 };
 const STRING_OPTIONS = ["transition", "target", "observe", "blocks", "randomBlocks"];
 type Options = typeof defaults;
@@ -82,8 +84,13 @@ export function makeRule(o: Options): RuleFile {
         rule.artifacts.targetDistribution = makeArtifact(pipeline, o.artifactSeed, o.N, undefined, {
             energyTable: rule.artifacts.energyTable.baked,
         });
-        rule.runtime.initMap = { rule: "shuffledTarget", params: { target: "targetDistribution" } };
-        rule.runtime.refill = { rule: "mixedRefill", params: { alpha: o.alpha, target: "targetDistribution" } };
+        if (o.emptyShare >= 0) {
+            rule.runtime.initMap = { rule: "densityMap", params: { target: "targetDistribution", emptyShare: o.emptyShare } };
+            rule.runtime.refill = { rule: "densityRefill", params: { alpha: o.alpha, target: "targetDistribution", emptyShare: o.emptyShare } };
+        } else {
+            rule.runtime.initMap = { rule: "shuffledTarget", params: { target: "targetDistribution" } };
+            rule.runtime.refill = { rule: "mixedRefill", params: { alpha: o.alpha, target: "targetDistribution" } };
+        }
     }
 
     const range = o.range > 0 ? o.range : undefined;

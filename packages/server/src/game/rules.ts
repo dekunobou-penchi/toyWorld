@@ -1,4 +1,4 @@
-import { resolveParams, RULES, type GameParams, type HookName, type Rng, type RngSet, type RuleContext, type RuleEvent, type RuntimeHooks } from "@game/shared";
+import { effectiveTargetDistribution, type GameParams, type Rng, type RngSet, type RuleContext, type RuleEvent, type RuntimeHooks } from "@game/shared";
 import type { World } from "./world.js";
 import { writeEvent } from "./worldlog.js";
 
@@ -27,13 +27,6 @@ export function ruleCtx(world: ReadyWorld, rng: Rng): RuleContext {
 /** refill か initMap のルールが target として使っている目標分布（無ければ null） */
 export function targetDistributionOf(world: World): number[] | null {
     if (world.runtimeConfig === null) return null;
-    for (const hook of ["refill", "initMap"] as HookName[]) {
-        const sel = world.runtimeConfig[hook];
-        const def = RULES[hook][sel.rule];
-        if (def === undefined || !("target" in def.params)) continue;
-        const name = resolveParams(def, sel.params).target as string;
-        const dist = world.artifacts[name];
-        if (Array.isArray(dist) && !Array.isArray(dist[0])) return dist as number[];
-    }
-    return null;
+    // 空きマスの割合（densityRefill などの emptyShare）も含めた目標
+    return effectiveTargetDistribution(world.runtimeConfig, world.artifacts);
 }

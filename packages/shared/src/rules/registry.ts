@@ -1,6 +1,8 @@
 import type { GameParams } from '../domain.js';
 import {
     cone,
+    densityMap,
+    densityRefill,
     energyTableLookup,
     forwardLine,
     fusionTableLookup,
@@ -10,14 +12,15 @@ import {
     randomRespawn,
     shuffledTarget,
     surround,
+    withEmptyShare,
 } from './defaults.js';
 import { idSetSyntaxError } from './idset.js';
 import type { HookName, ParamSpec, ParamValues, RuleDef, RuleSelection, RuntimeConfig, RuntimeHooks } from './types.js';
 
 /** フックごとの使えるルール一覧。新しいルールはここに足す */
 export const RULES: { [H in HookName]: Record<string, RuleDef<H>> } = {
-    initMap: { [randomMap.name]: randomMap, [shuffledTarget.name]: shuffledTarget },
-    refill: { [randomRefill.name]: randomRefill, [mixedRefill.name]: mixedRefill },
+    initMap: { [randomMap.name]: randomMap, [shuffledTarget.name]: shuffledTarget, [densityMap.name]: densityMap },
+    refill: { [randomRefill.name]: randomRefill, [mixedRefill.name]: mixedRefill, [densityRefill.name]: densityRefill },
     fusion: { [fusionTableLookup.name]: fusionTableLookup },
     energy: { [energyTableLookup.name]: energyTableLookup },
     respawn: { [randomRespawn.name]: randomRespawn },
@@ -79,6 +82,36 @@ function build<H extends HookName>(hook: H, sel: RuleSelection): RuntimeHooks[H]
         throw new Error(`${hook} に ${sel.rule} というルールはありません`);
     }
     return def.create(resolveParams(def, sel.params));
+}
+
+/**
+ * 実行ルールが目標にしている分布（空きマスを含む）。initMap・refill のどちらかが target を持っていればその分布、
+ * emptyShare も持っていれば空きマスの割合を足した分布（withEmptyShare）。無ければ null。
+ * Admin の分布のズレ、エディタのプレビュー、まとめ CSV で使う。
+ */
+export function effectiveTargetDistribution(config: RuntimeConfig, artifacts: Record<string, unknown>): number[] | null {
+    for (const hook of ['refill', 'initMap'] as HookName[]) {
+        const sel = config[hook];
+        const def = sel ? RULES[hook][sel.rule] : undefined;
+        if (def === undefined || !('target' in def.params)) continue;
+        let params: ParamValues;
+        try {
+            params = resolveParams(def, sel.params);
+        } catch {
+            return null;
+        }
+        const dist = artifacts[params.target as string];
+        if (!Array.isArray(dist) || Array.isArray(dist[0])) return null;
+        if (typeof params.emptyShare === 'number') {
+            try {
+                return withEmptyShare(dist as number[], params.emptyShare);
+            } catch {
+                return null;
+            }
+        }
+        return dist as number[];
+    }
+    return null;
 }
 
 /** runtime の各ルールのパラメータを今の書き方に直す（エディタで古いルールファイルを開いたとき用） */
