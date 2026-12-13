@@ -1,6 +1,9 @@
 import { Router, type Response } from "express";
 import { checkRuleFile } from "@game/shared";
 import { deleteRule, getRule, LibraryError, listRules, saveRule } from "../rules/library.js";
+import { getWorld } from "../game/world.js";
+import { getPlan } from "../plans/library.js";
+import { getRunnerState } from "../plans/runner.js";
 
 function sendError(res: Response, err: unknown): void {
     if (err instanceof LibraryError) {
@@ -49,10 +52,22 @@ export function createRulesRouter(): Router {
         }
     });
 
-    // 削除（下書きだけ）
+    // 削除。ロック済みの版は ?force=1 のときだけ消す。今ゲームや計画で使っている版は消さない
     router.delete("/:name/:version", (req, res) => {
         try {
-            deleteRule({ name: req.params.name, version: Number(req.params.version) });
+            const ref = { name: req.params.name, version: Number(req.params.version) };
+            const same = (r: { name: string; version: number } | null | undefined) => r != null && r.name === ref.name && r.version === ref.version;
+            const world = getWorld();
+            if (world.initialized && same(world.ruleRef)) {
+                throw new LibraryError("locked", `${ref.name} v${ref.version} は今のゲームで使っているので削除できません`);
+            }
+            const runner = getRunnerState();
+            if (runner.plan !== null && (runner.status === "waiting_agents" || runner.status === "running")) {
+                let inPlan = false;
+                try { inPlan = getPlan(runner.plan).conditions.some((c) => same(c.rule)); } catch { /* 計画が無ければ関係ない */ }
+                if (inPlan) throw new LibraryError("locked", `${ref.name} v${ref.version} は実行中の計画 ${runner.plan} で使っているので削除できません`);
+            }
+            deleteRule(ref, { force: req.query.force === "1" });
             res.json({ ok: true });
         } catch (err) {
             sendError(res, err);
