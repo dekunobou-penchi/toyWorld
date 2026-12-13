@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { effectiveTargetDistribution, type Player, type RuleFile } from "@game/shared";
+import { distributionEnergyDensity, effectiveTargetDistribution, type Player, type RuleFile } from "@game/shared";
 import { getPlan } from "./library.js";
 import { loadRuns } from "./runner.js";
 
@@ -12,7 +12,8 @@ import { loadRuns } from "./runner.js";
  * 実験ごと（summary.csv）
  *   run, condition, repeat, seed, <軸の値>..., status, experiment, ticks, agents,
  *   deaths, mean_lifetime, max_lifetime, mean_lp, eat, get, fusion（エージェントの平均）,
- *   map_energy_mean（マップの 1 マスあたりのエネルギーの平均）, empty_share_mean（空きマスの割合の平均）,
+ *   map_energy_mean / sd / min / max（マップの 1 マスあたりのエネルギーの平均・標準偏差・最小・最大）,
+ *   map_energy_target（目標分布から決まるエネルギー密度）, empty_share_mean（空きマスの割合の平均）,
  *   l1_mean（目標分布とのズレの平均。目標分布を使うルールのときだけ）
  * エージェントごと（summary_agents.csv）
  *   run, condition, repeat, seed, <軸の値>..., experiment, agent, deaths, mean_lifetime, max_lifetime, mean_lp, eat, get, fusion
@@ -34,6 +35,11 @@ interface RunStats {
     ticks: number;
     agents: AgentStats[];
     mapEnergyMean: number | null;
+    mapEnergySd: number | null;
+    mapEnergyMin: number | null;
+    mapEnergyMax: number | null;
+    /** 目標分布から決まるエネルギー密度（目標分布を使うルールのときだけ） */
+    mapEnergyTarget: number | null;
     emptyShareMean: number | null;
     l1Mean: number | null;
 }
@@ -61,14 +67,18 @@ export async function runStats(experiment: string): Promise<RunStats | null> {
 
     const agents = new Map<string, AgentStats>();
     const prevLtime = new Map<string, number>();
-    let ticks = 0, energySum = 0, emptySum = 0, l1Sum = 0;
+    let ticks = 0, energySum = 0, energySq = 0, energyMin = Infinity, energyMax = -Infinity, emptySum = 0, l1Sum = 0;
     for await (const line of lines(join(dir, "world.jsonl"))) {
         const w = JSON.parse(line) as { map: { data: number[][] }; players: Player[] };
         ticks++;
         const counts = new Array(N + 1).fill(0);
         let cells = 0, e = 0;
         for (const row of w.map.data) for (const v of row) { cells++; e += v === 0 ? 0 : energy[v] ?? 0; if (v >= 0 && v <= N) counts[v]++; }
-        energySum += e / cells;
+        const d = e / cells;
+        energySum += d;
+        energySq += d * d;
+        energyMin = Math.min(energyMin, d);
+        energyMax = Math.max(energyMax, d);
         emptySum += counts[0] / cells;
         if (target) l1Sum += target.reduce((a, p, k) => a + Math.abs(p - counts[k] / cells), 0);
         for (const p of w.players) {
@@ -101,6 +111,10 @@ export async function runStats(experiment: string): Promise<RunStats | null> {
         ticks,
         agents: [...agents.values()],
         mapEnergyMean: ticks ? energySum / ticks : null,
+        mapEnergySd: ticks ? Math.sqrt(Math.max(0, energySq / ticks - (energySum / ticks) ** 2)) : null,
+        mapEnergyMin: ticks ? energyMin : null,
+        mapEnergyMax: ticks ? energyMax : null,
+        mapEnergyTarget: target ? distributionEnergyDensity(target, energy) : null,
         emptyShareMean: ticks ? emptySum / ticks : null,
         l1Mean: ticks && target ? l1Sum / ticks : null,
     };
@@ -126,7 +140,7 @@ export async function planSummary(name: string): Promise<{ runs: string; agents:
     const runs = loadRuns(entry).runs;
     const axes = entry.plan.axes.map((a) => a.path);
     const head = ["run", "condition", "repeat", "seed", ...axes];
-    const runRows: unknown[][] = [[...head, "status", "experiment", "ticks", "agents", ...AGENT_COLUMNS, "map_energy_mean", "empty_share_mean", "l1_mean"]];
+    const runRows: unknown[][] = [[...head, "status", "experiment", "ticks", "agents", ...AGENT_COLUMNS, "map_energy_mean", "map_energy_sd", "map_energy_min", "map_energy_max", "map_energy_target", "empty_share_mean", "l1_mean"]];
     const agentRows: unknown[][] = [[...head, "experiment", "agent", ...AGENT_COLUMNS]];
     for (const [i, r] of runs.entries()) {
         const values = entry.conditions[r.condition]?.values ?? {};
@@ -139,7 +153,7 @@ export async function planSummary(name: string): Promise<{ runs: string; agents:
         // エージェントの平均（複数体のとき）
         const per = s.agents.map(agentNumbers);
         const avg = AGENT_COLUMNS.map((_, k) => mean(per.map((p) => p[k]).filter((v): v is number => v !== null)));
-        runRows.push([...base, r.status, r.experiment, s.ticks, s.agents.length, ...avg, s.mapEnergyMean, s.emptyShareMean, s.l1Mean]);
+        runRows.push([...base, r.status, r.experiment, s.ticks, s.agents.length, ...avg, s.mapEnergyMean, s.mapEnergySd, s.mapEnergyMin, s.mapEnergyMax, s.mapEnergyTarget, s.emptyShareMean, s.l1Mean]);
         s.agents.forEach((a, k) => agentRows.push([...base, r.experiment, a.name, ...per[k]]));
     }
     return { runs: csv(runRows), agents: csv(agentRows) };

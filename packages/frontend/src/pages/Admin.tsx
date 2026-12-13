@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { AdminContext } from "../context/AdminContext";
 import { AdminMapView } from "../components/AdminMapView";
 import { PlanRunner } from "../components/PlanRunner";
+import { EnergyChart } from "../components/EnergyChart";
 
 interface LibrarySummary {
   name: string;
@@ -67,6 +68,16 @@ export function Admin() {
       <div>
         {ctx.map && <AdminMapView nx={ctx.map.nx} ny={ctx.map.ny} data={ctx.map.data} players={ctx.players} /> }
       </div>
+      {ctx.energy && (
+        <div>
+          <h3>エネルギー密度（1 マスあたりのエネルギー）</h3>
+          <p>
+            今：{ctx.energy.density.toFixed(3)}
+            {ctx.energy.target !== null && `　目標：${ctx.energy.target.toFixed(3)}（ズレ ${(((ctx.energy.density - ctx.energy.target) / ctx.energy.target) * 100).toFixed(1)}%）`}
+          </p>
+          <EnergyChart history={ctx.energyHistory} target={ctx.energy.target} />
+        </div>
+      )}
       {ctx.distribution && (
         <div>
           <h3>目標分布とのズレ</h3>

@@ -1,6 +1,8 @@
 import {
     createRng,
+    distributionEnergyDensity,
     effectiveTargetDistribution,
+    mapEnergyDensity,
     createRngSet,
     gameParamsFromRuleFile,
     resolveRuntime,
@@ -85,6 +87,10 @@ export interface RefillSimResult {
     ids: number[];
     /** tick ごとの目標とのズレ（L1）。目標分布がなければ空 */
     l1Series: number[];
+    /** tick ごとのエネルギー密度（1 マスあたりのエネルギー、空きマスは 0） */
+    densitySeries: number[];
+    /** 目標分布から決まるエネルギー密度（目標分布が無ければ null） */
+    targetDensity: number | null;
     l1: number | null;
     /** 目標どおりの確率で M マスにばらまいたとき、L1 の 95% がこれ以下になる値（モンテカルロで求める） */
     l1Chance: number | null;
@@ -182,6 +188,8 @@ export function simulateRefill(rule: RuleFile, opt: RefillSimOptions): RefillSim
 
     const M = nx * ny;
     const l1Series: number[] = [];
+    const densitySeries: number[] = [];
+    const energyTable = (rule.artifacts.energyTable?.baked as number[] | undefined) ?? [];
     let same = 0;
     let refills = 0;
     // ID ごとの今の個数（0 は空きマス。1 マス変わるたびに更新する）
@@ -191,6 +199,7 @@ export function simulateRefill(rule: RuleFile, opt: RefillSimOptions): RefillSim
     let samples = 0;
     const record = (t: number) => {
         if (target !== null) l1Series.push(l1Of(target, proportions(map, N)));
+        densitySeries.push(mapEnergyDensity(map, energyTable));
         if (t >= opt.burnIn) {
             for (let k = 0; k <= N; k++) hist[k][count[k]]++;
             samples++;
@@ -234,5 +243,6 @@ export function simulateRefill(rule: RuleFile, opt: RefillSimOptions): RefillSim
             if (Math.abs(final[k] - target[k]) > 2 * binomialSd(target[k], M)) outside.push(k);
         }
     }
-    return { cells: M, target, final, ids, l1Series, l1, l1Chance, outside, outsideExpected, hist, samples, sameRate: refills === 0 ? 0 : same / refills, refills };
+    const targetDensity = target === null ? null : distributionEnergyDensity(target, energyTable);
+    return { cells: M, target, final, ids, l1Series, densitySeries, targetDensity, l1, l1Chance, outside, outsideExpected, hist, samples, sameRate: refills === 0 ? 0 : same / refills, refills };
 }
