@@ -1,6 +1,7 @@
 import type { Player, Position, ViewCell, VisiblePlayer } from '../domain.js';
 import { DIR_TO_VEC, findFreePosition, getPlayerAt, wrap } from './helpers.js';
 import { expandIdSet } from './idset.js';
+import { withEmptyShare } from './empty.js';
 import type { InitContext, ParamValues, RuleContext, RuleDef } from './types.js';
 
 /*
@@ -234,20 +235,23 @@ export const mixedRefill: RuleDef<'refill'> = {
 };
 
 /**
- * 空きマスの割合で量を調整する：ブロック同士の割合は target のまま、空きマス（0）の割合を emptyShare にした分布。
- *   0 番 = s、ブロック k = (1 − s)·p(k) / Σⱼ≥1 p(j)
- * target に 0 番（空きマス）の割合が入っていても、それは使わずにブロックの部分だけを使う。
- * マップのエネルギー密度は (1 − s)·Σ p(k)·e(k) になり、s で量だけを変えられる。
+ * 空きマスの割合。−1（既定）なら目標分布の 0 番の割合をそのまま使う（生成ルール「空きマスの割合を足す」で決めた値を
+ * initMap と refill で共有するため）。0〜0.99 を指定すると、目標分布のブロックの部分にその割合の空きマスを足して使う。
  */
-export function withEmptyShare(p: readonly number[], emptyShare: number): number[] {
-    const blocks = p.reduce((a, v, k) => a + (k === 0 ? 0 : v), 0);
-    if (!(blocks > 0)) throw new Error('目標分布にブロック（1〜N）の割合がありません');
-    return p.map((v, k) => (k === 0 ? emptyShare : ((1 - emptyShare) * v) / blocks));
+const emptyShareParam = { type: 'number', default: -1, min: -1, max: 0.99 } as const;
+
+/** densityMap・densityRefill が使う分布：emptyShare が −1 なら目標分布のまま、それ以外なら空きマスの割合を足す */
+export function densityDistribution(target: readonly number[], emptyShare: number): number[] {
+    if (emptyShare < 0) {
+        const sum = target.reduce((a, b) => a + b, 0);
+        if (!(sum > 0)) throw new Error('目標分布が空です');
+        // 合計はふつう 1（ルールファイルのチェック済み）。丸めの差だけなら割り直さない
+        return Math.abs(sum - 1) < 1e-9 ? [...target] : target.map((v) => v / sum);
+    }
+    return withEmptyShare(target, emptyShare);
 }
 
-const emptyShareParam = { type: 'number', default: 0, min: 0, max: 0.99 } as const;
-
-/** initMap：ブロックは目標分布の割合、空きマスは emptyShare の割合で用意してシャッフル */
+/** initMap：ブロックは目標分布の割合、空きマスは emptyShare（−1 なら目標分布の 0 番）の割合で用意してシャッフル */
 export const densityMap: RuleDef<'initMap'> = {
     name: 'densityMap',
     hook: 'initMap',
@@ -255,12 +259,12 @@ export const densityMap: RuleDef<'initMap'> = {
         target: { type: 'artifact', default: 'targetDistribution', artifactType: 'distribution' },
         emptyShare: emptyShareParam,
     },
-    create: (params) => (ctx) => shuffledMap(ctx, withEmptyShare(lookupTable<number[]>(ctx, params.target), params.emptyShare as number)),
+    create: (params) => (ctx) => shuffledMap(ctx, densityDistribution(lookupTable<number[]>(ctx, params.target), params.emptyShare as number)),
 };
 
 /**
- * refill：mixedRefill と同じ確率 (1 − α)·p'(k) + α·d(k) で選ぶ。p' は withEmptyShare で空きマスの割合を足した分布。
- * ただし空きマスがもう目標の個数（emptyShare × マス数、四捨五入）以上あるときは、空きマスは選ばない。
+ * refill：mixedRefill と同じ確率 (1 − α)·p'(k) + α·d(k) で選ぶ。p' は densityDistribution（空きマスの割合を含む分布）。
+ * ただし空きマスがもう目標の個数（p'(0) × マス数、四捨五入）以上あるときは、空きマスは選ばない。
  * 空きマスは取れないので、上限が無いと補充で出た空きマスが溜まり続け、量が目標から下がっていくため。
  */
 export const densityRefill: RuleDef<'refill'> = {
@@ -275,13 +279,13 @@ export const densityRefill: RuleDef<'refill'> = {
         let cache: { src: readonly number[]; dist: number[] } | null = null;
         return (ctx, pos) => {
             const src = lookupTable<number[]>(ctx, params.target);
-            if (cache === null || cache.src !== src) cache = { src, dist: withEmptyShare(src, params.emptyShare as number) };
+            if (cache === null || cache.src !== src) cache = { src, dist: densityDistribution(src, params.emptyShare as number) };
             const map = ctx.world.map.data;
             const total = map.length * (map[0]?.length ?? 0);
             let empties = 0;
             map.forEach((row, y) => row.forEach((v, x) => { if (v === 0 && !(x === pos.x && y === pos.y)) empties++; }));
             const q = refillProbabilities(cache.dist, map, params.alpha as number, pos);
-            if (empties >= Math.round((params.emptyShare as number) * total)) q[0] = 0;
+            if (empties >= Math.round(cache.dist[0] * total)) q[0] = 0;
             const sum = q.reduce((a, b) => a + b, 0);
             const u = ctx.rng() * sum;
             let acc = 0;

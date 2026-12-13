@@ -29,6 +29,7 @@ export const GEN_LABEL: Record<string, string> = {
     symmetrize: "対称化",
     uniformDistribution: "一様",
     fromEnergy: "エネルギーから減衰",
+    addEmptyShare: "空きマスの割合を足す",
 };
 
 export const TYPE_LABEL: Record<ArtifactType, string> = {
