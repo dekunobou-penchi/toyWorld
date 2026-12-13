@@ -2,7 +2,7 @@ import { getAllAdmin, getConnection } from "../ws/connection.js";
 import { applyAction } from "./action.js";
 import { getWorld } from "./world.js";
 import { isReady, ruleCtx, targetDistributionOf } from "./rules.js";
-import { AdminStateMessage, DEFAULT_GAME_PARAMS, GameParams } from "@game/shared";
+import { AdminStateMessage, DEFAULT_GAME_PARAMS, GameParams, distributionEnergyDensity, mapEnergyDensity } from "@game/shared";
 import { StateMessage } from "@game/shared";
 import { View } from "./view.js";
 import { writePlayerLog, writeWorldLog } from "./worldlog.js";
@@ -23,6 +23,17 @@ function distributionGap(world: World): AdminStateMessage["distribution"] {
     return { target, current, l1 };
 }
 
+/** マップのエネルギー密度と目標の密度 */
+function energyDensity(world: World): AdminStateMessage["energy"] {
+    const energy = world.artifacts.energyTable;
+    if (world.map === null || !Array.isArray(energy)) return null;
+    const target = targetDistributionOf(world);
+    return {
+        density: mapEnergyDensity(world.map.data, energy as number[]),
+        target: target === null ? null : distributionEnergyDensity(target, energy as number[]),
+    };
+}
+
 export function broadcastAdminState(world: World): void{
     const admins = getAllAdmin();
     if(admins.length > 0 && world.map !== null){
@@ -32,6 +43,7 @@ export function broadcastAdminState(world: World): void{
             map: {nx: world.map.nx, ny: world.map.ny, data: world.map.data},
             players: Array.from(world.players.values()),
             distribution: distributionGap(world),
+            energy: energyDensity(world),
         }
 
         for(const ws of admins) {

@@ -353,3 +353,15 @@ export const cone: RuleDef<'observe'> = {
         return cells;
     },
 };
+
+/** マップの 1 マスあたりのエネルギー（空きマスは 0）。エネルギー密度 */
+export function mapEnergyDensity(map: readonly (readonly number[])[], energy: readonly number[]): number {
+    let cells = 0, sum = 0;
+    for (const row of map) for (const v of row) { cells++; if (v !== 0) sum += energy[v] ?? 0; }
+    return cells === 0 ? 0 : sum / cells;
+}
+
+/** 分布どおりに並んだときのエネルギー密度 Σ p(k)·e(k)（空きマスは 0） */
+export function distributionEnergyDensity(dist: readonly number[], energy: readonly number[]): number {
+    return dist.reduce((a, p, k) => a + (k === 0 ? 0 : p * (energy[k] ?? 0)), 0);
+}

@@ -176,6 +176,10 @@ function RefillPreview({ rule }: { rule: RuleFile }) {
                 <legend>最後の分布と目標</legend>
                 <DistributionCompare final={result.final} target={result.target} cells={result.cells} ids={result.ids} picked={picked} onToggle={toggle} />
             </fieldset>
+            <fieldset className="box">
+                <legend>エネルギー密度の推移</legend>
+                <DensityChart series={result.densitySeries} target={result.targetDensity} ticks={ticks} />
+            </fieldset>
             {result.target && (
                 <fieldset className="box">
                     <legend>目標とのズレ（L1）の推移</legend>
@@ -352,6 +356,42 @@ function L1Chart({ series, chance, ticks }: { series: number[]; chance: number; 
                 <polyline points={points} fill="none" stroke="#1A1A1A" strokeWidth={2} />
             </svg>
             <div className="legend">黒：L1　青の点線：目標どおりにばらまいても 95% はこれ以下になる L1（これを超えていたら偶然ではない偏り）</div>
+        </>
+    );
+}
+
+/** tick ごとのエネルギー密度と、目標の密度（点線） */
+function DensityChart({ series, target, ticks }: { series: number[]; target: number | null; ticks: number }) {
+    const W = 640, H = 220, left = 44, right = 620, top = 14, bottom = 180;
+    const lo = Math.min(...series, target ?? Infinity), hi = Math.max(...series, target ?? -Infinity);
+    const pad = Math.max((hi - lo) * 0.15, Math.abs(hi) * 0.02, 1e-6);
+    const minY = Math.max(0, lo - pad), maxY = hi + pad;
+    const X = (t: number) => left + (t / Math.max(1, series.length - 1)) * (right - left);
+    const Y = (v: number) => bottom - ((v - minY) / (maxY - minY)) * (bottom - top);
+    const step = Math.max(1, Math.floor(series.length / 300));
+    const idx: number[] = [];
+    for (let i = 0; i < series.length; i += step) idx.push(i);
+    if (idx[idx.length - 1] !== series.length - 1) idx.push(series.length - 1);
+    const points = idx.map((i) => `${X(i).toFixed(1)},${Y(series[i]).toFixed(1)}`).join(" ");
+    const mean = series.reduce((a, b) => a + b, 0) / series.length;
+    return (
+        <>
+            <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="エネルギー密度の推移">
+                <line x1={left} y1={bottom} x2={right} y2={bottom} stroke="#4A4A4A" />
+                <line x1={left} y1={top} x2={left} y2={bottom} stroke="#4A4A4A" />
+                <text x={left - 6} y={top + 4} textAnchor="end" fontSize="11" fill="#4A4A4A">{maxY.toFixed(2)}</text>
+                <text x={left - 6} y={bottom + 4} textAnchor="end" fontSize="11" fill="#4A4A4A">{minY.toFixed(2)}</text>
+                <text x={left} y={bottom + 16} textAnchor="middle" fontSize="11" fill="#4A4A4A">0</text>
+                <text x={right} y={bottom + 16} textAnchor="middle" fontSize="11" fill="#4A4A4A">{ticks}</text>
+                <text x={(left + right) / 2} y={bottom + 32} textAnchor="middle" fontSize="11" fill="#4A4A4A">tick</text>
+                {target !== null && <line x1={left} x2={right} y1={Y(target)} y2={Y(target)} stroke="#3B6EB5" strokeDasharray="5 4" />}
+                <polyline points={points} fill="none" stroke="#1A1A1A" strokeWidth={2} />
+            </svg>
+            <div className="legend">
+                {"黒：1 マスあたりのエネルギー"}{target !== null && "　青の点線：目標の密度"}
+                {`　平均 ${mean.toFixed(3)}、最小 ${Math.min(...series).toFixed(3)}、最大 ${Math.max(...series).toFixed(3)}`}
+                {target !== null && `（目標との差：平均 ${(((mean - target) / target) * 100).toFixed(1)}%）`}
+            </div>
         </>
     );
 }

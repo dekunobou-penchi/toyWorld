@@ -84,6 +84,8 @@ export interface AdminStateMessage {
   players: Player[];
   /** 目標分布を使うルールのときだけ：目標と今の割合（長さ N+1）と、そのズレ（L1） */
   distribution?: { target: number[]; current: number[]; l1: number } | null;
+  /** マップのエネルギー密度（1 マスあたりのエネルギー）と、目標分布から決まる密度（目標分布を使うルールのときだけ） */
+  energy?: { density: number; target: number | null } | null;
 }
 
 
