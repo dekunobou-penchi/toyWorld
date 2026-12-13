@@ -82,6 +82,18 @@ export function bakeArtifact(
     return out;
 }
 
+/**
+ * 作り直した artifact と baked がほぼ同じか。Math.exp などの結果は Node（サーバー・make_rule.ts）とブラウザ（エディタ）で
+ * 最後の桁が違うことがあるので、ぴったり一致ではなく、ごく小さな差（相対 1e-12）までは同じとみなす。
+ */
+function nearlySame(a: unknown, b: unknown): boolean {
+    if (typeof a === 'number' && typeof b === 'number') {
+        return a === b || Math.abs(a - b) <= 1e-12 * Math.max(1, Math.abs(a), Math.abs(b));
+    }
+    if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => nearlySame(v, b[i]));
+    return false;
+}
+
 /** レシピから artifact を作る（結果を焼き込んだもの） */
 export function makeArtifact(
     pipeline: RuleSelection[],
@@ -316,7 +328,7 @@ export function checkRuleFile(x: unknown): RuleFileCheck {
             try {
                 const rebaked = bakeArtifact(spec as unknown as ArtifactSpec, N, before);
                 // 古いルールファイルも読めるように、食い違いはエラーではなく警告にする（サーバーは baked を使う）
-                if (JSON.stringify(rebaked) !== JSON.stringify(spec.baked)) {
+                if (!nearlySame(rebaked, spec.baked)) {
                     warnings.push(`artifacts.${name}：baked がレシピから作り直した結果と一致しません（手で直すなら overrides に書いてください）`);
                 }
             } catch (err) {

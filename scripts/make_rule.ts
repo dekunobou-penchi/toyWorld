@@ -19,8 +19,8 @@
  *   --blocks 1-N               目標分布に入れる ID（"0-N" で空きマスも入れる。書式は "0,3,5-20" など）
  *   --randomBlocks 0-N         target = none のとき、randomMap・randomRefill が選ぶ ID
  *   --alpha 0.2                target を使うときの補充の α（目標に足りない分をどれだけ優先するか）
- *   --emptyShare 0             target を使うときの空きマスの割合 s。指定すると densityMap・densityRefill を使い、
- *                              ブロック同士の割合を保ったままマップのエネルギー量を (1 − s) 倍にする
+ *   --emptyShare 0             target を使うときの空きマスの割合 s。指定すると目標分布に「空きマスの割合を足す」を加え、
+ *                              densityMap・densityRefill で、ブロック同士の割合を保ったままエネルギー量を (1 − s) 倍にする
  *   --observe forwardLine      見せ方：forwardLine / forwardLineThrough（透視）/ surround（周囲）/ cone（扇形）
  *   --range 0                  observe の広さ（0 なら forwardLine は viewRange、surround は 1、cone は 3）
  *
@@ -81,12 +81,14 @@ export function makeRule(o: Options): RuleFile {
                 ? [{ rule: "fromEnergy", params: { source: "energyTable", lambda: o.lambda, blocks: o.blocks } }]
                 : null;
         if (pipeline === null) throw new Error(`--target は none / uniform / energy のどれかです`);
+        // 空きマスの割合は目標分布に入れて、initMap と refill で共有する
+        if (o.emptyShare >= 0) pipeline.push({ rule: "addEmptyShare", params: { emptyShare: o.emptyShare } } as never);
         rule.artifacts.targetDistribution = makeArtifact(pipeline, o.artifactSeed, o.N, undefined, {
             energyTable: rule.artifacts.energyTable.baked,
         });
         if (o.emptyShare >= 0) {
-            rule.runtime.initMap = { rule: "densityMap", params: { target: "targetDistribution", emptyShare: o.emptyShare } };
-            rule.runtime.refill = { rule: "densityRefill", params: { alpha: o.alpha, target: "targetDistribution", emptyShare: o.emptyShare } };
+            rule.runtime.initMap = { rule: "densityMap", params: { target: "targetDistribution" } };
+            rule.runtime.refill = { rule: "densityRefill", params: { alpha: o.alpha, target: "targetDistribution" } };
         } else {
             rule.runtime.initMap = { rule: "shuffledTarget", params: { target: "targetDistribution" } };
             rule.runtime.refill = { rule: "mixedRefill", params: { alpha: o.alpha, target: "targetDistribution" } };

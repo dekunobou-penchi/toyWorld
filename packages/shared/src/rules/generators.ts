@@ -1,5 +1,6 @@
 import type { Rng } from '../rng.js';
 import { expandIdSet } from './idset.js';
+import { withEmptyShare } from './empty.js';
 import type { ParamSpec, ParamValues } from './types.js';
 
 /*
@@ -195,6 +196,20 @@ export const fromEnergy: GenRuleDef = {
 };
 
 /** 生成ルールの一覧。新しい生成ルールはここに足す */
+/**
+ * 分布 → 分布：ブロック同士の割合はそのままにして、空きマス（0 番）の割合を emptyShare にする。
+ * densityMap・densityRefill は emptyShare を指定しなければこの 0 番を使うので、ここで決めた値を initMap と refill で共有できる。
+ */
+export const addEmptyShare: GenRuleDef = {
+    name: 'addEmptyShare',
+    input: 'distribution',
+    output: 'distribution',
+    params: {
+        emptyShare: { type: 'number', default: 0, min: 0, max: 0.99 },
+    },
+    apply: (input, p) => withEmptyShare(input as number[], num(p.emptyShare)),
+};
+
 export const GEN_RULES: Record<string, GenRuleDef> = Object.fromEntries(
-    [accelCurve, injectNegatives, injectZeros, jumpUp, symmetrize, uniformDistribution, fromEnergy].map((d) => [d.name, d]),
+    [accelCurve, injectNegatives, injectZeros, jumpUp, symmetrize, uniformDistribution, fromEnergy, addEmptyShare].map((d) => [d.name, d]),
 );

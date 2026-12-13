@@ -12,7 +12,7 @@ import {
     randomRespawn,
     shuffledTarget,
     surround,
-    withEmptyShare,
+    densityDistribution,
 } from './defaults.js';
 import { idSetSyntaxError } from './idset.js';
 import type { HookName, ParamSpec, ParamValues, RuleDef, RuleSelection, RuntimeConfig, RuntimeHooks } from './types.js';
@@ -86,7 +86,7 @@ function build<H extends HookName>(hook: H, sel: RuleSelection): RuntimeHooks[H]
 
 /**
  * 実行ルールが目標にしている分布（空きマスを含む）。initMap・refill のどちらかが target を持っていればその分布、
- * emptyShare も持っていれば空きマスの割合を足した分布（withEmptyShare）。無ければ null。
+ * emptyShare も持っていれば densityDistribution（−1 なら目標分布のまま、0 以上なら空きマスの割合を足す）。無ければ null。
  * Admin の分布のズレ、エディタのプレビュー、まとめ CSV で使う。
  */
 export function effectiveTargetDistribution(config: RuntimeConfig, artifacts: Record<string, unknown>): number[] | null {
@@ -104,7 +104,7 @@ export function effectiveTargetDistribution(config: RuntimeConfig, artifacts: Re
         if (!Array.isArray(dist) || Array.isArray(dist[0])) return null;
         if (typeof params.emptyShare === 'number') {
             try {
-                return withEmptyShare(dist as number[], params.emptyShare);
+                return densityDistribution(dist as number[], params.emptyShare);
             } catch {
                 return null;
             }
