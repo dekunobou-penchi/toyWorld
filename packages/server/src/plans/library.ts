@@ -79,14 +79,15 @@ export function createPlan(name: string, plan: ExperimentPlan): PlanEntry {
 }
 
 /** 計画を消す。実験に使った（ロックされた）条件が 1 つでもあれば消せない。条件のルールも一緒に消す */
-export function deletePlan(name: string): void {
+/** force にすると、実験に使った条件のルールも消す。実験ログ自体は消さない（実行記録 runs.json は消える） */
+export function deletePlan(name: string, opts: { force?: boolean } = {}): void {
     const entry = getPlan(name);
     const locked = entry.conditions.filter((c) => {
         try { return getRule(c.rule).locked; } catch { return false; }
     });
-    if (locked.length > 0) throw new LibraryError("locked", `計画 ${name} は実験に使われているので削除できません`);
+    if (locked.length > 0 && !opts.force) throw new LibraryError("locked", `計画 ${name} は実験に使われているので削除できません`);
     for (const c of entry.conditions) {
-        try { deleteRule(c.rule); } catch { /* もう無ければそのまま */ }
+        try { deleteRule(c.rule, { force: opts.force }); } catch { /* もう無ければそのまま */ }
     }
     rmSync(fileOf(name));
     rmSync(join(ROOT, `${name}.runs.json`), { force: true });

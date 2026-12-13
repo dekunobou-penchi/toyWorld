@@ -110,9 +110,18 @@ export function App() {
     }
 
     async function remove(n: string, v: number) {
-        if (!window.confirm(`${n} v${v} を削除しますか？`)) return;
+        const entry = library.find((r) => r.name === n && r.version === v);
+        const force = entry?.locked ?? false;
+        if (force) {
+            const used = entry?.usedBy?.length ? `\n使った実験：${entry.usedBy.join("、")}` : "";
+            const typed = window.prompt(
+                `${n} v${v} は実験に使ったルールです。${used}\n実験ログ（meta.json）にはルールの中身のコピーが残りますが、ライブラリからは開けなくなります。\n本当に削除するなら、ルール名「${n}」を入力してください`,
+            );
+            if (typed === null) return;
+            if (typed.trim() !== n) { setMessage("名前が一致しないので削除しませんでした"); return; }
+        } else if (!window.confirm(`${n} v${v} を削除しますか？`)) return;
         try {
-            await api.deleteRule(n, v);
+            await api.deleteRule(n, v, force);
             await refreshLibrary();
         } catch (err) {
             setMessage(`削除できませんでした：${(err as Error).message}`);

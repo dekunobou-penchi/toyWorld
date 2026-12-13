@@ -295,9 +295,16 @@ function PlanDetail({ entry, library, onDeleted, onMessage }: { entry: api.PlanE
     const lockedOf = (n: string, v: number) => library.find((r) => r.name === n && r.version === v)?.locked ?? false;
     const anyLocked = entry.conditions.some((c) => lockedOf(c.rule.name, c.rule.version));
     async function remove() {
-        if (!window.confirm(`計画 ${entry.name} と、その条件のルール ${entry.conditions.length} 個を削除しますか？`)) return;
+        if (anyLocked) {
+            const n = entry.conditions.filter((c) => lockedOf(c.rule.name, c.rule.version)).length;
+            const typed = window.prompt(
+                `計画 ${entry.name} には実験済みの条件が ${n} 個あります。\n計画と条件のルール ${entry.conditions.length} 個を削除します。実験ログ（ルールの中身のコピーを含む）は残りますが、実行記録が消えるので、この計画の集計CSVは出せなくなります。\n本当に削除するなら、計画名「${entry.name}」を入力してください`,
+            );
+            if (typed === null) return;
+            if (typed.trim() !== entry.name) { onMessage("名前が一致しないので削除しませんでした"); return; }
+        } else if (!window.confirm(`計画 ${entry.name} と、その条件のルール ${entry.conditions.length} 個を削除しますか？`)) return;
         try {
-            await api.deletePlan(entry.name);
+            await api.deletePlan(entry.name, anyLocked);
             onDeleted();
         } catch (err) {
             onMessage(`削除できませんでした：${(err as Error).message}`);
@@ -339,7 +346,7 @@ function PlanDetail({ entry, library, onDeleted, onMessage }: { entry: api.PlanE
                     <a className="btn" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={`/api/plans/${encodeURIComponent(entry.name)}/summary_agents.csv`}>エージェントごと</a>
                 </div>
                 <div className="row" style={{ marginTop: 0 }}>
-                    <button className="btn" disabled={anyLocked} title={anyLocked ? "実験に使った条件があるので削除できません" : undefined} onClick={remove}>この計画を削除</button>
+                    <button className="btn" title={anyLocked ? "実験に使った条件があります。名前を入力すると削除できます" : undefined} onClick={remove}>{anyLocked ? "この計画を削除（実験済み）" : "この計画を削除"}</button>
                 </div>
             </div>
         </main>

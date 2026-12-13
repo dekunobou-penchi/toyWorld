@@ -91,7 +91,7 @@ export function createPlansRouter(): Router {
             if (runner.plan === req.params.name && (runner.status === "waiting_agents" || runner.status === "running")) {
                 throw new LibraryError("locked", "実行中の計画は削除できません");
             }
-            deletePlan(req.params.name);
+            deletePlan(req.params.name, { force: req.query.force === "1" });
             res.json({ ok: true });
         } catch (err) {
             sendError(res, err);

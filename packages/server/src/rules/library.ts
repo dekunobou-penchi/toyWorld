@@ -109,12 +109,16 @@ export function saveRule(name: string, rule: unknown, version?: number): Library
     return entry;
 }
 
-export function deleteRule(ref: RuleRef): void {
+/** force にすると、実験に使った（ロック済みの）版も消す。実験ログの meta.json には中身のコピーが残る */
+export function deleteRule(ref: RuleRef, opts: { force?: boolean } = {}): void {
     const entry = read(ref.name, ref.version);
-    if (entry.locked) {
+    if (entry.locked && !opts.force) {
         throw new LibraryError("locked", `${ref.name} v${ref.version} はロックされているので削除できません`);
     }
     rmSync(fileOf(ref.name, ref.version));
+    // 最後の版を消したら、空のフォルダも消す
+    const dir = join(ROOT, ref.name);
+    if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true });
 }
 
 /** 実験を開始したときに呼ぶ。その版をロックして、使った実験を記録する */

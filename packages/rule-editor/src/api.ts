@@ -55,8 +55,9 @@ export async function saveRule(name: string, rule: RuleFile, version?: number): 
     });
 }
 
-export async function deleteRule(name: string, version: number): Promise<void> {
-    await call(`/api/rules/${encodeURIComponent(name)}/${version}`, { method: "DELETE" });
+/** force：実験に使った（ロック済みの）版も消す */
+export async function deleteRule(name: string, version: number, force = false): Promise<void> {
+    await call(`/api/rules/${encodeURIComponent(name)}/${version}${force ? "?force=1" : ""}`, { method: "DELETE" });
 }
 
 /** 実験計画（ゲームサーバーの /api/plans） */
@@ -79,6 +80,7 @@ export async function createPlan(name: string, plan: ExperimentPlan): Promise<Pl
     })).entry;
 }
 
-export async function deletePlan(name: string): Promise<void> {
-    await call(`/api/plans/${encodeURIComponent(name)}`, { method: "DELETE" });
+/** force：実験に使った条件があっても消す */
+export async function deletePlan(name: string, force = false): Promise<void> {
+    await call(`/api/plans/${encodeURIComponent(name)}${force ? "?force=1" : ""}`, { method: "DELETE" });
 }

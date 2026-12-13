@@ -75,7 +75,7 @@ export function Library({ library, loading, onBack, onNew, onRefresh, onOpen, on
                                 <div className="row" style={{ marginTop: 0 }}>
                                     <button className="btn primary" onClick={() => onOpen(cur.name, cur.version)}>開く</button>
                                     <button className="btn" onClick={() => onDuplicate(cur.name, cur.version)}>複製</button>
-                                    <button className="btn" disabled={cur.locked} onClick={() => onDelete(cur.name, cur.version)}>削除</button>
+                                    <button className="btn" title={cur.locked ? "実験に使ったルールです。名前を入力すると削除できます" : undefined} onClick={() => onDelete(cur.name, cur.version)}>{cur.locked ? "削除（実験済み）" : "削除"}</button>
                                 </div>
                             </>
                         )}
