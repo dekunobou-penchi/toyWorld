@@ -34,25 +34,37 @@ function energyDensity(world: World): AdminStateMessage["energy"] {
     };
 }
 
-export function broadcastAdminState(world: World): void{
-    const admins = getAllAdmin();
-    if(admins.length > 0 && world.map !== null){
-        const admin_state: AdminStateMessage = {
-            type: 'admin_state',
-            running: world.running,
-            map: {nx: world.map.nx, ny: world.map.ny, data: world.map.data},
-            players: Array.from(world.players.values()),
-            distribution: distributionGap(world),
-            energy: energyDensity(world),
-        }
+/** Admin 画面に送るのは、多くても 1 秒にこの回数まで（agent モードは 1 秒に数千 tick 進むことがある） */
+const ADMIN_MAX_PER_SEC = 20;
+/** 送り切れていないデータがこれより多い Admin 画面には、追いつくまで送らない */
+const ADMIN_MAX_BUFFERED = 1024 * 1024;
+let lastAdminSend = 0;
 
-        for(const ws of admins) {
-            ws.send(JSON.stringify(admin_state));
-        }
+/**
+ * Admin 画面に今の状態を送る。最新の状態が見えればいいので、速すぎるときは間引く。
+ * 間引かないと、画面の描画が追いつかずにサーバー側に送信待ちが溜まり、メモリを食い続ける。
+ * force：間引かずに送る（初期化・開始・停止のとき）
+ */
+export function broadcastAdminState(world: World, force = false): void{
+    const admins = getAllAdmin();
+    if(admins.length === 0 || world.map === null) return;
+    const now = Date.now();
+    if (!force && world.running && now - lastAdminSend < 1000 / ADMIN_MAX_PER_SEC) return;
+    const ready = admins.filter((ws) => force || ws.bufferedAmount < ADMIN_MAX_BUFFERED);
+    if (ready.length === 0) return;
+    lastAdminSend = now;
+    const admin_state: AdminStateMessage = {
+        type: 'admin_state',
+        running: world.running,
+        map: {nx: world.map.nx, ny: world.map.ny, data: world.map.data},
+        players: Array.from(world.players.values()),
+        distribution: distributionGap(world),
+        energy: energyDensity(world),
     }
+    const data = JSON.stringify(admin_state);
+    for(const ws of ready) ws.send(data);
 }
 export function runTick(): void{
-    console.log('[Tick]');
     const world = getWorld();
     if(!isReady(world)){
         return;
