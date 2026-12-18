@@ -30,7 +30,6 @@ export function transitionTurn(world: World): void {
         // }
         for (const p of world.players.values()){
             if(p.selectedAction === null) {
-                console.log("dont select action");
                 return;
             }
         }

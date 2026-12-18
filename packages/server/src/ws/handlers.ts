@@ -13,6 +13,8 @@ import { runAfterJoin, runAfterWatch } from "../game/hooks.js";
 // handleMessage 関数の外、import の下あたり
 //const connectionToUid = new Map<WebSocket, string>();
 
+const DEBUG = process.env.TW_DEBUG === "1";
+
 export function handleMessage(ws: WebSocket, data: RawData): void {
         const msg = JSON.parse(data.toString()) as ClientMessage;
          if (msg.type === 'join') {
@@ -121,7 +123,8 @@ export function handleMessage(ws: WebSocket, data: RawData): void {
 
             //選択中アクションを更新
             player.selectedAction = msg.action;
-            console.log(`[ws] ${player.profile.name} selected: ${msg.action}`);
+            // 行動ごとの表示は TW_DEBUG=1 のときだけ（agent モードは 1 秒に数千行になり、pnpm がメモリを食い続ける）
+            if (DEBUG) console.log(`[ws] ${player.profile.name} selected: ${msg.action}`);
             transitionTurn(world);
           };
 
