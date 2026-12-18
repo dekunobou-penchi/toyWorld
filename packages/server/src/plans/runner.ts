@@ -165,7 +165,7 @@ export function abortPlan(): RunnerState {
     state.pauseRequested = false;
     state.message = "中止しました。もう一度「実行」を押すと、未実施の実験から続けます";
     saveRuns();
-    broadcastAdminState(world);
+    broadcastAdminState(world, true);
     return getRunnerState();
 }
 
@@ -205,7 +205,7 @@ function next(): void {
     state.status = "waiting_agents";
     state.tick = 0;
     state.message = retries > 0 ? `エージェントが切断したので、この実験をやり直しています（${retries} 回目）` : null;
-    broadcastAdminState(world);
+    broadcastAdminState(world, true);
     sendWatchers({ type: "run_waiting", run: runInfo(run) });
     maybeBegin();
 }
@@ -258,7 +258,7 @@ function onLeave(uid: string): void {
     if (!world.players.has(uid)) return;
     if (state.status === "waiting_agents") {
         world.players.delete(uid);
-        broadcastAdminState(world);
+        broadcastAdminState(world, true);
         return;
     }
     if (state.status !== "running" || state.current === null) return;
@@ -274,7 +274,7 @@ function onLeave(uid: string): void {
         state.current = null;
         state.message = `エージェントの切断が続いたので止めました（同じ実験で ${MAX_RETRIES} 回やり直しました）。エージェントを確かめてから「実行」を押してください`;
         retries = 0;
-        broadcastAdminState(world);
+        broadcastAdminState(world, true);
         return;
     }
     setImmediate(next);

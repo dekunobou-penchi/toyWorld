@@ -59,7 +59,7 @@ export function createAdminRouter(): Router {
         const experiment = body.experimentName;
         world.experimentName = typeof experiment === 'string' && experiment.length !== 0 ? experiment : null;
 
-        broadcastAdminState(world);
+        broadcastAdminState(world, true);
         res.json({ ok: true, rule: ref, seed: world.ruleFile?.constants.seed, warnings });
         }
     );

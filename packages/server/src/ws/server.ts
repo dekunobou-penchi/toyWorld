@@ -9,9 +9,14 @@ import { runAfterLeave } from '../game/hooks.js';
 export function setupWebSocketServer(server: Server): WebSocketServer {
   const wss = new WebSocketServer({ server });
 
-  wss.on('connection', (ws: WebSocket) => {
+  // 接続ごとのエラー（相手が急に落ちた・送信に失敗したなど）でサーバー全体が落ちないようにする
+  wss.on('error', (e) => console.error('[ws] サーバーのエラー:', e));
+
+  wss.on('connection', (ws: WebSocket, req) => {
     // 接続ログ
     console.log("Client has connected");
+    ws.on('error', (e) => console.error('[ws] 接続のエラー（この接続は閉じます）:', e.message));
+    req.socket.on('error', (e) => console.error('[ws] ソケットのエラー:', e.message));
 
     ws.on('message', (data) => {
       try {
