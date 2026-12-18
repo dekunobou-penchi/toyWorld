@@ -9,6 +9,8 @@ export interface LibrarySummary {
     usedBy: string[];
     createdAt: string;
     updatedAt: string;
+    /** 実験計画から作った条件のルールなら、その計画の名前 */
+    plan?: string;
 }
 
 export interface LibraryEntry extends LibrarySummary {

@@ -171,7 +171,15 @@ function PlanForm({ library, onCreated, onMessage }: { library: api.LibrarySumma
                                     <td className="input">
                                         <select id="pl-base" value={baseKey} onChange={(e) => { setBaseKey(e.target.value); setAxes([]); }}>
                                             <option value="">選んでください</option>
-                                            {choices.map((r) => <option key={`${r.name}@${r.version}`} value={`${r.name}@${r.version}`}>{r.name} v{r.version}{r.locked ? "（ロック済み）" : ""}</option>)}
+                                            {[null, ...new Set(choices.map((r) => r.plan).filter((p): p is string => p !== undefined))].map((plan) => {
+                                                const rs = choices.filter((r) => (r.plan ?? null) === plan);
+                                                if (rs.length === 0) return null;
+                                                return (
+                                                    <optgroup key={plan ?? ""} label={plan === null ? "ルール" : `計画 ${plan}`}>
+                                                        {rs.map((r) => <option key={`${r.name}@${r.version}`} value={`${r.name}@${r.version}`}>{r.name} v{r.version}{r.locked ? "（ロック済み）" : ""}</option>)}
+                                                    </optgroup>
+                                                );
+                                            })}
                                         </select>
                                     </td></tr>
                             </tbody>
