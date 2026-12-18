@@ -10,6 +10,19 @@ interface LibrarySummary {
   locked: boolean;
   usedBy: string[];
   updatedAt: string;
+  /** 実験計画から作った条件のルールなら、その計画の名前 */
+  plan?: string;
+}
+
+/** 計画から作ったルールを計画ごとにまとめる（それ以外は先頭のグループ） */
+function groupByPlan(library: LibrarySummary[]): [string | null, LibrarySummary[]][] {
+  const groups = new Map<string | null, LibrarySummary[]>([[null, []]]);
+  for (const r of library) {
+    const k = r.plan ?? null;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(r);
+  }
+  return [...groups.entries()].filter(([, rs]) => rs.length > 0);
 }
 
 async function postJson(url: string, body: unknown): Promise<{ ok: boolean; [k: string]: unknown }> {
@@ -137,10 +150,14 @@ export function Admin() {
         <label>ルール: 
           <select value={selected} onChange={(e) => setSelected(e.target.value)}>
             <option value="">（選んでください）</option>
-            {library.map((r) => (
-              <option key={`${r.name}@${r.version}`} value={`${r.name}@${r.version}`}>
-                {r.name} v{r.version}{r.locked ? '（ロック済み）' : '（下書き）'}
-              </option>
+            {groupByPlan(library).map(([plan, rs]) => (
+              <optgroup key={plan ?? ''} label={plan === null ? 'ルール' : `計画 ${plan}`}>
+                {rs.map((r) => (
+                  <option key={`${r.name}@${r.version}`} value={`${r.name}@${r.version}`}>
+                    {r.name} v{r.version}{r.locked ? '（ロック済み）' : '（下書き）'}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>

@@ -2,7 +2,7 @@ import { Router, type Response } from "express";
 import { checkRuleFile } from "@game/shared";
 import { deleteRule, getRule, LibraryError, listRules, saveRule } from "../rules/library.js";
 import { getWorld } from "../game/world.js";
-import { getPlan } from "../plans/library.js";
+import { getPlan, listPlans } from "../plans/library.js";
 import { getRunnerState } from "../plans/runner.js";
 
 function sendError(res: Response, err: unknown): void {
@@ -21,7 +21,16 @@ export function createRulesRouter(): Router {
     // 一覧（中身は含めない）
     router.get("/", (_req, res) => {
         try {
-            res.json({ ok: true, rules: listRules() });
+            // 計画から作った条件のルールには、その計画の名前を付ける（ライブラリでまとめて表示するため）
+            const planOf = new Map<string, string>();
+            try {
+                for (const p of listPlans()) for (const c of p.conditions) planOf.set(`${c.rule.name}@${c.rule.version}`, p.name);
+            } catch { /* 計画が読めなくても一覧は返す */ }
+            const rules = listRules().map((r) => {
+                const plan = planOf.get(`${r.name}@${r.version}`);
+                return plan === undefined ? r : { ...r, plan };
+            });
+            res.json({ ok: true, rules });
         } catch (err) {
             sendError(res, err);
         }

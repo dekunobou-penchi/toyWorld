@@ -17,8 +17,39 @@ export function Library({ library, loading, onBack, onNew, onRefresh, onOpen, on
     const [query, setQuery] = useState("");
     const [showLocked, setShowLocked] = useState(true);
     const [selected, setSelected] = useState<string | null>(null);
-    const rows = library.filter((r) => r.name.includes(query) && (showLocked || !r.locked));
+    const [openPlans, setOpenPlans] = useState<Set<string>>(new Set());
+    const rows = library.filter((r) => (r.name.includes(query) || (r.plan?.includes(query) ?? false)) && (showLocked || !r.locked));
     const cur = library.find((r) => `${r.name}@${r.version}` === selected) ?? null;
+
+    // 計画から作ったルールは、計画ごとに 1 行にまとめる（最初に出てくる位置に置く）
+    type Item = { kind: "rule"; rule: LibrarySummary } | { kind: "plan"; plan: string; rules: LibrarySummary[] };
+    const items: Item[] = [];
+    const groups = new Map<string, LibrarySummary[]>();
+    for (const r of rows) {
+        if (r.plan === undefined) { items.push({ kind: "rule", rule: r }); continue; }
+        let g = groups.get(r.plan);
+        if (g === undefined) { g = []; groups.set(r.plan, g); items.push({ kind: "plan", plan: r.plan, rules: g }); }
+        g.push(r);
+    }
+    function togglePlan(plan: string) {
+        setOpenPlans((prev) => {
+            const next = new Set(prev);
+            if (next.has(plan)) next.delete(plan); else next.add(plan);
+            return next;
+        });
+    }
+    function ruleRow(r: LibrarySummary, indent: boolean) {
+        const key = `${r.name}@${r.version}`;
+        return (
+            <tr key={key} style={{ background: key === selected ? "#CDE0F7" : undefined, cursor: "pointer" }} onClick={() => setSelected(key)}>
+                <td style={indent ? { paddingLeft: 28 } : undefined}><button className="nav-item" style={{ padding: 0, fontWeight: indent ? 400 : 700 }} onClick={() => setSelected(key)} onDoubleClick={() => onOpen(r.name, r.version)}>{r.name}</button></td>
+                <td>v{r.version}</td>
+                <td>{r.locked ? <b>ロック済み</b> : "下書き"}</td>
+                <td>{r.updatedAt.slice(0, 10)}</td>
+                <td className="num">{r.usedBy.length}</td>
+            </tr>
+        );
+    }
 
     return (
         <>
@@ -39,17 +70,26 @@ export function Library({ library, loading, onBack, onNew, onRefresh, onOpen, on
                             <table className="grid full">
                                 <thead><tr><th>名前</th><th>版</th><th>状態</th><th>更新日</th><th className="num">使用した実験</th></tr></thead>
                                 <tbody>
-                                    {rows.map((r) => {
-                                        const key = `${r.name}@${r.version}`;
-                                        return (
-                                            <tr key={key} style={{ background: key === selected ? "#CDE0F7" : undefined, cursor: "pointer" }} onClick={() => setSelected(key)}>
-                                                <td><button className="nav-item" style={{ padding: 0, fontWeight: 700 }} onClick={() => setSelected(key)} onDoubleClick={() => onOpen(r.name, r.version)}>{r.name}</button></td>
-                                                <td>v{r.version}</td>
-                                                <td>{r.locked ? <b>ロック済み</b> : "下書き"}</td>
-                                                <td>{r.updatedAt.slice(0, 10)}</td>
-                                                <td className="num">{r.usedBy.length}</td>
-                                            </tr>
-                                        );
+                                    {items.map((it) => {
+                                        if (it.kind === "rule") return ruleRow(it.rule, false);
+                                        const open = openPlans.has(it.plan) || query !== "" && !it.plan.includes(query);
+                                        const locked = it.rules.filter((r) => r.locked).length;
+                                        const latest = it.rules.reduce((m, r) => (r.updatedAt > m ? r.updatedAt : m), "");
+                                        const used = it.rules.reduce((n, r) => n + r.usedBy.length, 0);
+                                        return [
+                                            <tr key={`plan:${it.plan}`} style={{ cursor: "pointer", background: "#F3F4F6" }} onClick={() => togglePlan(it.plan)}>
+                                                <td>
+                                                    <button className="nav-item" style={{ padding: 0, fontWeight: 700 }} aria-expanded={open} onClick={(e) => { e.stopPropagation(); togglePlan(it.plan); }}>
+                                                        {open ? "▾" : "▸"} 計画 {it.plan}（{it.rules.length} 条件）
+                                                    </button>
+                                                </td>
+                                                <td>—</td>
+                                                <td>{locked === 0 ? "未実施" : locked === it.rules.length ? <b>全部実験済み</b> : `${locked} / ${it.rules.length} 実験済み`}</td>
+                                                <td>{latest.slice(0, 10)}</td>
+                                                <td className="num">{used}</td>
+                                            </tr>,
+                                            ...(open ? it.rules.map((r) => ruleRow(r, true)) : []),
+                                        ];
                                     })}
                                 </tbody>
                             </table>
@@ -64,6 +104,7 @@ export function Library({ library, loading, onBack, onNew, onRefresh, onOpen, on
                                 <table className="grid">
                                     <tbody>
                                         <tr><th scope="row">状態</th><td>{cur.locked ? "ロック済み" : "下書き"}</td></tr>
+                                        {cur.plan !== undefined && <tr><th scope="row">計画</th><td>{cur.plan} の条件</td></tr>}
                                         <tr><th scope="row">作成</th><td>{cur.createdAt.replace("T", " ").slice(0, 16)}</td></tr>
                                         <tr><th scope="row">更新</th><td>{cur.updatedAt.replace("T", " ").slice(0, 16)}</td></tr>
                                     </tbody>
