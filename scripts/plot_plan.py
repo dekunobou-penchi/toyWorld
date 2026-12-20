@@ -45,7 +45,7 @@ import matplotlib.pyplot as plt
 
 # summary.csv の列のうち、軸（振ったパラメータ）ではないもの
 FIXED_HEAD = ["run", "condition", "repeat", "seed"]
-RESULT_COLS = ["status", "experiment", "ticks", "agents", "deaths", "mean_lifetime", "max_lifetime",
+RESULT_COLS = ["status", "experiment", "ticks", "agents", "agent", "deaths", "mean_lifetime", "max_lifetime",
                "mean_lp", "eat", "get", "fusion", "map_energy_mean", "map_energy_sd", "map_energy_min",
                "map_energy_max", "map_energy_target", "empty_share_mean", "l1_mean"]
 
