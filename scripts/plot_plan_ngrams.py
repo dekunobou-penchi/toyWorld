@@ -158,10 +158,17 @@ def mean_of_dicts(ds):
 
 
 # ---------------------------------------------------------------- 集計
+def fmt_value(v):
+    """0.047368421 → 0.04737 のように、長い小数を有効数字 4 桁に丸めて図のラベルを短くする"""
+    if isinstance(v, (float, np.floating)):
+        return f"{v:.4g}"
+    return str(v)
+
+
 def label_of(row, axes):
     if len(axes) == 1:
-        return f"{row[axes[0]]}"
-    return ", ".join(f"{short(a)}={row[a]}" for a in axes)
+        return fmt_value(row[axes[0]])
+    return ", ".join(f"{short(a)}={fmt_value(row[a])}" for a in axes)
 
 
 def collect(df, axes, exp_dir, ns, rng, timeline):
@@ -221,12 +228,31 @@ def gram_label(g):
 
 
 # ---------------------------------------------------------------- 図
-def fig_detail(conds, order, n, top, title, path):
-    """条件ごとに 1 段。その条件で多かった行動列の上位を横棒で"""
+def detail_columns(k, cols):
+    """条件の数から、詳細の図を何列に並べるか（--cols で指定がなければ自動）"""
+    if cols:
+        return max(1, min(cols, k))
+    return 1 if k <= 4 else 2 if k <= 10 else 3
+
+
+def fig_detail(conds, order, n, top, title, path, cols=0):
+    """
+    条件ごとに 1 枚。その条件で多かった行動列の上位を横棒で。
+    条件が多いと縦に長くなりすぎるので、複数列に並べる（条件の順は左上から右へ、行ごとに折り返す）。
+    タイトル・軸の名前・行動列の名前が重ならないよう、constrained layout で配置する。
+    """
     chance = 1 / N_ACTIONS ** n
     k = len(order)
-    fig, axes = plt.subplots(k, 1, figsize=(8.2, (0.27 * top + 0.9) * k + 0.9), squeeze=False)
-    axes = axes[:, 0]
+    ncol = detail_columns(k, cols)
+    nrow = int(np.ceil(k / ncol))
+    label_w = max(len(gram_label(g)) for c in order for g in conds[c]["stats"]) * 0.055 + 0.3  # 行動列の名前の幅（インチ）
+    panel_w = 3.6 + min(label_w, 3.4)
+    panel_h = 0.24 * top + 0.75
+    fig, axes = plt.subplots(nrow, ncol, figsize=(panel_w * ncol, panel_h * nrow + 0.9), squeeze=False,
+                             layout="constrained")
+    for ax in axes.flat[k:]:
+        ax.axis("off")
+    axes = axes.flat
     xmax = max(max((s[0] + (0 if np.isnan(s[1]) else s[1]) for s in conds[c]["stats"].values()), default=0)
                for c in order)
     xmax = max(xmax, max(max(s[2].max() for s in conds[c]["stats"].values()) for c in order)) * 1.08
@@ -244,17 +270,17 @@ def fig_detail(conds, order, n, top, title, path):
             ax.scatter(vals, i + rng.uniform(-0.18, 0.18, len(vals)), s=10, color=INK, alpha=0.45,
                        linewidths=0, zorder=4)
         ax.axvline(chance, color=INK2, linestyle=":", linewidth=1, zorder=1)
-        ax.set_yticks(y, [gram_label(b[0]) for b in best], fontsize=7.5)
+        ax.set_yticks(y, [gram_label(b[0]) for b in best], fontsize=7 if n >= 5 else 7.5)
         ax.set_ylim(len(best) - 0.5, -0.6)
         ax.set_xlim(0, xmax)
+        ax.tick_params(axis="x", labelsize=7.5)
         ax.grid(axis="y", visible=False)
         ax.set_title(f"condition {c}:  {conds[c]['label']}   ({len(conds[c]['runs'])} runs)",
                      loc="left", fontsize=9, color=INK)
-    axes[-1].set_xlabel(f"share of all {n}-grams in a run (mean over runs)")
-    fig.suptitle(title, x=0.01, ha="left", color=INK, fontsize=10)
-    fig.text(0.01, 0.004, f"bar = mean over runs, line = SD, dots = each run, "
-                          f"dotted = random choice (1/{N_ACTIONS}^{n} = {chance:.2g})", color=INK2, fontsize=7.5)
-    fig.tight_layout(rect=(0, 0.015, 1, 1))
+    fig.supxlabel(f"share of all {n}-grams in a run (mean over runs)", fontsize=9, color=INK2)
+    fig.suptitle(f"{title}\nbar = mean over runs, line = SD, dots = each run, "
+                 f"dotted = random choice (1/{N_ACTIONS}^{n} = {chance:.2g})",
+                 x=0.01, ha="left", color=INK, fontsize=10)
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
@@ -356,6 +382,8 @@ def main():
                     help="各実験の最後の N tick を数える。何回でも指定できる")
     ap.add_argument("--timeline", type=int, default=0, metavar="TICKS",
                     help="時間 × 行動列の図も出す（この tick 数ごとに区切る。例 1000）")
+    ap.add_argument("--cols", type=int, default=0,
+                    help="条件ごとの詳細の図を何列に並べるか（既定: 条件の数から自動。4 以下は 1 列、10 以下は 2 列、それより多いと 3 列）")
     ap.add_argument("--condition", default=None, help="この条件の番号だけ分析する（カンマ区切り。例 1,3）")
     ap.add_argument("--invert", action="store_true", help="条件を軸の値の大きい順に並べる（「減らしていく」向き）")
     ap.add_argument("--out", default=None, help="出力フォルダ（既定: summary.csv と同じ場所の <ファイル名>_ngrams/）")
@@ -411,7 +439,7 @@ def main():
             base = f"ngram{n}"
             fig_detail(conds, order, n, args.top,
                        f"action {n}-grams per condition ({axis_name}), {span}",
-                       os.path.join(out, f"{base}_by_condition_{rlabel}.png"))
+                       os.path.join(out, f"{base}_by_condition_{rlabel}.png"), cols=args.cols)
             fig_compare(conds, order, n, args.top,
                         f"action {n}-grams across conditions ({axis_name}), {span}",
                         os.path.join(out, f"{base}_compare_{rlabel}.png"),
